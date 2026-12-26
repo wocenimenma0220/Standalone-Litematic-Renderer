@@ -36,24 +36,12 @@ jobs:
           node webapp/node_modules/electron/install.js
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path webapp/node_modules/electron/dist/electron.exe)) { throw 'Electron install failed' }
 
-      - name: 准备官方原版资源（Mojang Client JAR）
-        shell: pwsh
-        run: |
-          $manifest = Invoke-RestMethod 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
-          $latestId = $manifest.latest.release
-          $metaUrl = ($manifest.versions | Where-Object { $_.id -eq $latestId } | Select-Object -First 1).url
-          $verMeta = Invoke-RestMethod $metaUrl
-          $jarUrl = $verMeta.downloads.client.url
-          $jarPath = Join-Path $env:RUNNER_TEMP 'client.jar'
-          Invoke-WebRequest -Uri $jarUrl -OutFile $jarPath
-          ./tools/prepare-resources.ps1 -ClientJar $jarPath
-
       - name: 校验逻辑与打包
         shell: pwsh
         run: |
           ./verify.ps1 -JdkHome $env:JAVA_HOME
           ./package.ps1 -JdkHome $env:JAVA_HOME
-          node tools/verify/release/package-modules.cjs dist/投影预览
+          node tools/verify/release/package-modules.cjs dist/投影渲染
 
       - name: 确定发布 Tag 并上传 GitHub Release
         shell: pwsh
@@ -87,8 +75,8 @@ jobs:
             gh release upload $tag @files --clobber
           } else {
             if (Test-Path -LiteralPath 'docs/修复记录.md') {
-              gh release create $tag @files --title "投影预览 $($rel.display)" --notes-file 'docs/修复记录.md'
+              gh release create $tag @files --title "投影渲染 $($rel.display)" --notes-file 'docs/修复记录.md'
             } else {
-              gh release create $tag @files --title "投影预览 $($rel.display)" --notes "提供 **便携 ZIP 版**、**Windows 安装版（支持应用内自动补丁更新）** 与 **增量代码补丁包**。"
+              gh release create $tag @files --title "投影渲染 $($rel.display)" --notes "提供 **便携 ZIP 版**、**Windows 安装版（支持应用内自动补丁更新）** 与 **增量代码补丁包**。"
             }
           }

@@ -23,6 +23,34 @@ public final class RenderingPipelineRegression {
         for(int y=0;y<16;y++)for(int x=0;x<16;x++)image.pixels()[y*16+x]=color-((x/4+y/4)%2==0?0:0x00101010);
         image.writePng(file);
     }
+    static void checkStreamPicking(RenderEngine engine, Path stone) throws Exception {
+        double[] origin = {.5, 3, .5}, direction = {0, -1, 0};
+        var first = engine.pickBlock(origin, direction, 10);
+        check("minecraft:glowstone".equals(first.get("id")), "warm-cache pick missed glowstone: " + first);
+        engine.open(stone);
+        engine.exportCachedStreamScene(false, false, true);
+        var second = engine.pickBlock(origin, direction, 10);
+        check("minecraft:stone".equals(second.get("id")), "stream pick retained the previous projection: " + second);
+    }
+    static void checkSparseSelection(RenderEngine engine, Path home, Path stone) throws Exception {
+        // 两个单格区域相隔 32 格，让裁剪后的包围盒也走稀疏光照路径。
+        var data = NbtFileUtils.readCompressed(stone);
+        var regions = data.getCompound("Regions").orElseThrow();
+        var other = (NbtCompound) regions.getCompound("设计").orElseThrow().copy();
+        other.put("Position", new NbtCompound().putInt("x", -32).putInt("y", 1).putInt("z", 0));
+        regions.put("远端", other);
+        Path file = home.resolve("sparse.litematic");
+        NbtFileUtils.writeCompressed(file, data);
+        engine.open(file);
+        var settings = new RenderSettings();
+        settings.selectionMin = new double[]{-31, 1, 0};
+        settings.selectionMax = new double[]{1, 2, 1};
+        for (boolean realLighting : List.of(false, true)) {
+            settings.realLighting = realLighting;
+            var mesh = engine.exportSelectionScene(home.resolve("selection.png"), home.resolve("selection.bin"), settings);
+            check(((Number) mesh.get("quads")).intValue() == 6, "sparse selection must contain one complete cube");
+        }
+    }
     public static void main(String[] args)throws Exception{
         Path home=Path.of(args[0]).toAbsolutePath();Files.createDirectories(home);
         resource(home,"atlases/blocks.json","{\"sources\":[{\"type\":\"minecraft:directory\",\"source\":\"block\",\"prefix\":\"block/\"}]}");
@@ -50,7 +78,7 @@ public final class RenderingPipelineRegression {
         source.getCompound("Regions").orElseThrow().getCompound("设计").orElseThrow().put("Entities",entities);NbtFileUtils.writeCompressed(fixture,source);
         System.setProperty("litematicrender.home",home.toString());System.setProperty("litematicrender.skins.offline","true");
         try(var engine=new RenderEngine(home)){
-            engine.loadResources(engine.defaultPackRoot());engine.open(fixture);
+            engine.loadResources(home.resolve("assets/vanilla"));engine.open(fixture);
             var exported=engine.exportScene(home.resolve("atlas.png"),home.resolve("scene.bin"));
             var report=(Map<?,?>)exported.get("entities");check(report.get("rendered").equals(3)&&report.get("unsupported").equals(1),"static entity coverage");
             check(((Number)exported.get("quads")).longValue()>12,"fixture geometry missing");
@@ -76,10 +104,14 @@ public final class RenderingPipelineRegression {
         }
         // 新建引擎再次读取，验证落盘后的场景缓存可恢复。
         try(var engine=new RenderEngine(home)){
-            engine.loadResources(engine.defaultPackRoot());engine.open(fixture);
+            engine.loadResources(home.resolve("assets/vanilla"));engine.open(fixture);
             var cached=engine.exportCachedStreamScene(false,false,true);
             check(((Number)cached.get("meshBuildCount")).intValue()==0,"disk scene cache was not reused");
             check(Files.mismatch(home.resolve("stream-reference.bin"),Path.of((String)cached.get("mesh")))==-1,"cache changed GPU bytes");
+            Path stone = home.resolve("stone.litematic");
+            BoardSchematic.write(stone, List.of(Map.of("x", 0, "y", 1, "z", 0, "id", "stone")));
+            checkStreamPicking(engine, stone);
+            checkSparseSelection(engine, home, stone);
         }
         System.out.println("PASS: geometry, TNT/falling block/item, unsupported-entity diagnostics, GPU mesh, lighting, PNG/GIF, rotation and restart cache");
     }

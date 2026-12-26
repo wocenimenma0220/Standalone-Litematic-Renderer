@@ -22,7 +22,7 @@ public final class ParallelMeshRegression {
         var tag=NbtFileUtils.readCompressed(base);var template=tag.getCompound("Regions").orElseThrow().getCompound("lod").orElseThrow();var regions=new NbtCompound();
         for(int i=0;i<24;i++){var region=(NbtCompound)template.copy();region.put("Position",LodRegression.xyz(i*24-192,(i%3)*16-16,(i%2)*16-16));regions.put("part"+i,region);}
         tag.put("Regions",regions);Path input=out.resolve("parallel.litematic");NbtFileUtils.writeCompressed(input,tag);
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var colors=new Colormaps();colors.load(resources);
             var schematic=LitematicaSchematic.load(input);schematic.materialize(registry);StreamMeshExporter.Index reference=null;
             for(int count:new int[]{1,4}) {

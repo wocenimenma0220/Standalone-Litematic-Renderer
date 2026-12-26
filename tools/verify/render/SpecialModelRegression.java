@@ -34,14 +34,15 @@ public class SpecialModelRegression {
     public static void main(String[] args)throws Exception{
         root=Path.of(args[0]).toAbsolutePath();output=Path.of(args[1]).toAbsolutePath();Files.createDirectories(output);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(GameResources.clientJar(root),root)){
             registry=BlockRegistry.load(resources);baker=new ModelBaker(resources,registry);colors=new Colormaps();colors.load(resources);atlas=SpriteAtlas.load(resources,"blocks");
             EntityRegression.registry=registry;EntityRegression.baker=baker;EntityRegression.colors=colors;EntityRegression.atlas=atlas;EntityRegression.output=output;
             var colorsList=List.of("","white_","orange_","magenta_","light_blue_","yellow_","lime_","pink_","gray_","light_gray_","cyan_","purple_","blue_","brown_","green_","red_","black_");
             for(String color:colorsList)for(String facing:List.of("up","down","north","south","east","west")){
                 var model=scene(new BlockState[]{state(color+"shulker_box").with("facing",facing)},Map.of());
                 check(all(model).size()==10,"closed shulker geometry missing: "+color+facing);
-                check(all(model).stream().allMatch(q->q.spriteId.startsWith("minecraft:entity/shulker/")),"shulker uses wrong texture");
+                String sprite = "minecraft:entity/shulker/shulker" + (color.isEmpty() ? "" : "_" + color.substring(0, color.length() - 1));
+                check(atlas.get(sprite).isPresent() && all(model).stream().allMatch(q -> q.spriteId.equals(sprite)), "shulker texture missing: " + sprite);
                 var variant=baker.selectVariant("minecraft:"+color+"shulker_box",state(color+"shulker_box").with("facing",facing));
                 var top=baker.bake(variant).all.stream().filter(q->Math.max(Math.max(q.v0,q.v1),Math.max(q.v2,q.v3))<=.25f&&Math.abs(q.u0-q.u1)+Math.abs(q.v0-q.v1)>.01).findFirst().orElseThrow();
                 float x=(top.x0+top.x1+top.x2+top.x3)/4,y=(top.y0+top.y1+top.y2+top.y3)/4,z=(top.z0+top.z1+top.z2+top.z3)/4;
@@ -51,6 +52,19 @@ public class SpecialModelRegression {
                 var block=state(type).with("facing",facing);if(!type.equals("ender_chest"))block=block.with("type","single");
                 var mesh=scene(new BlockState[]{block},Map.of());check(all(mesh).size()>=15,"chest geometry incomplete");
                 check(all(mesh).stream().allMatch(q->q.spriteId.startsWith("minecraft:entity/chest/")),"chest texture fallback");
+            }
+            check("single".equals(state("chest").getValue("type")), "chest minecart must use a whole chest");
+            for (String wax : List.of("", "waxed_")) for (String stage : List.of("", "exposed", "weathered", "oxidized")) {
+                String id = wax + (stage.isEmpty() ? "" : stage + "_") + "copper_chest";
+                if (!registry.has("minecraft:" + id)) continue;
+                for (String type : List.of("single", "left", "right")) {
+                    var block = state(id).with("type", type).with("facing", "north");
+                    var quads = all(scene(new BlockState[]{block}, Map.of()));
+                    String sprite = "minecraft:entity/chest/copper" + (stage.isEmpty() ? "" : "_" + stage)
+                        + (type.equals("single") ? "" : "_" + type);
+                    check(quads.size() == (type.equals("single") ? 15 : 12), "incomplete chest: " + id + " " + type);
+                    check(atlas.get(sprite).isPresent() && quads.stream().allMatch(q -> q.spriteId.equals(sprite)), "missing copper texture: " + sprite);
+                }
             }
             for(String attachment:List.of("floor","ceiling","single_wall","double_wall"))for(String facing:List.of("north","east","south","west")){
                 var mesh=scene(new BlockState[]{state("bell").with("attachment",attachment).with("facing",facing)},Map.of());
@@ -74,7 +88,9 @@ public class SpecialModelRegression {
             check(container(inspect(new BlockState[]{state("ender_chest").with("facing","north")},Map.of(),.5)).get("status").equals("personal"),"ender chest invented empty inventory");
             var left=chest.with("type","left");var right=chest.with("type","right");
             var pair=inspect(new BlockState[]{left,right},Map.of(0L,old,LitematicaSchematic.pack(1,0,0),inventory(item(2,"minecraft:cookie",7,true))),1.5);
-            check(container(pair).get("slots").equals(54)&&items(pair).size()==2&&items(pair).get(1).get("displaySlot").equals(29),"double chest not merged left-first");
+            check(container(pair).get("slots").equals(54) && items(pair).size()==2
+                && items(pair).get(0).get("displaySlot").equals(2) && items(pair).get(1).get("displaySlot").equals(34),
+                "double chest not merged in vanilla right-first order");
             var modern=item(0,"minecraft:apple",3,true).put("components",new NbtCompound().putString("minecraft:custom_name","{\"text\":\"测试苹果 <safe>\"}"));
             var box=state("red_shulker_box").with("facing","up");var modernResult=inspect(new BlockState[]{box},Map.of(0L,inventory(modern)),.5);
             check(items(modernResult).get(0).get("name").equals("测试苹果 <safe>")&&items(modernResult).get(0).get("count").equals(3),"modern item components failed");
@@ -91,7 +107,7 @@ public class SpecialModelRegression {
             var innerCount=inspect(new BlockState[]{box},Map.of(0L,inventory(item(0,"minecraft:apple",2,true).put("tag",new NbtCompound().putInt("count",1)),item(1,"minecraft:apple",3,true).put("tag",new NbtCompound().putInt("count",2)))),.5);
             check(items(innerCount).size()==2,"nested count metadata was discarded while merging");
             var duplicatePair=inspect(new BlockState[]{left,right},Map.of(0L,inventory(item(1,"minecraft:emerald",8,false)),LitematicaSchematic.pack(1,0,0),inventory(item(0,"minecraft:emerald",12,true))),1.5);
-            check(items(duplicatePair).size()==1&&((Number)items(duplicatePair).get(0).get("count")).longValue()==20&&items(duplicatePair).get(0).get("displaySlots").equals(List.of(1,27)),"identical items across double-chest halves did not merge");
+            check(items(duplicatePair).size()==1&&((Number)items(duplicatePair).get(0).get("count")).longValue()==20&&items(duplicatePair).get(0).get("displaySlots").equals(List.of(0,28)),"identical items across double-chest halves did not merge");
             check(container(inspect(new BlockState[]{left},Map.of(0L,old),.5)).get("status").equals("partial"),"missing double-chest half was labeled complete");
             EntityRegression.writeSchematic(new BlockState[]{chest},Map.of(0L,old));
             var savedRoot=io.github.litematicrender.nbt.io.NbtFileUtils.readCompressed(output.resolve("entities.litematic"));
@@ -119,7 +135,16 @@ public class SpecialModelRegression {
             SchematicRenderer.render(null,display,colors,atlas,settings).writePng(output.resolve("special-models.png"));
             EntityRegression.writeSchematic(displayStates,displayData);Files.move(output.resolve("entities.litematic"),output.resolve("inspection.litematic"),StandardCopyOption.REPLACE_EXISTING);
             check(RenderDiagnostics.snapshot().isEmpty(),"special models report unresolved assets: "+RenderDiagnostics.snapshot());
-            System.out.println("PASS: 17 shulker colors/six facings, chest families, bell attachments, pottery patterns, geometry picking/alpha, legacy/modern items, double chest, Chinese names/icons, empty/missing/loot/personal inventories");
+            Path custom = output.resolve("custom-models");
+            Path models = Files.createDirectories(custom.resolve("assets/minecraft/models/block"));
+            Files.writeString(models.resolve("chest.json"), """
+                {"parent":"minecraft:block/cube_all","textures":{"all":"minecraft:block/stone"}}
+                """);
+            resources.importPack(custom);
+            var customBaker = new ModelBaker(resources, registry);
+            var overridden = customBaker.bake(customBaker.selectVariant(chest.blockId, chest));
+            check(overridden.all.size() == 6 && overridden.all.stream().allMatch(q -> q.spriteId.equals("minecraft:block/stone")), "custom chest model ignored");
+            System.out.println("PASS: 17 shulker colors/six facings, chest families including copper, custom models, bell attachments, pottery patterns, geometry picking/alpha, legacy/modern items, double chest, Chinese names/icons, empty/missing/loot/personal inventories");
         }
     }
 }

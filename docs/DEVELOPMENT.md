@@ -6,11 +6,8 @@
 
 - **必备工具**：Windows、PowerShell 7（或兼容版本）、JDK 21+、Node.js（打包需使用 JDK 自带的 `jlink` 与 Windows `.NET Framework` 的 `csc.exe`）。
 - **安装前端依赖**：根目录执行 `install.bat`。
-- **提取游戏资源**：完整渲染与 `-Profile Full` 需要原版资产，可从本地 Minecraft Java 客户端 JAR 准备：
-  ```powershell
-  ./tools/prepare-resources.ps1 -ClientJar 'C:/path/to/client.jar'
-  ```
-  如果只跑默认快速校验（`./verify.ps1`），内置的小型夹具即可通过，不必先导完整客户端资源。
+- **桌面端渲染** 使用本地 Minecraft Java 版客户端。首次打开时通过 **游戏实例** 选择版本目录，例如 `.minecraft/versions/26.3`。只有一个可用实例时，也可以选择 `.minecraft` 根目录。应用会将该目录保存到 `settings/ui.json` 的 `linkedMcDir` 字段。
+- **Java 命令行和完整检查** 默认复用 `linkedMcDir`。直接调用 Java 时，可在主类之前传入 `"-Dlitematicrender.clientJar=C:/path/to/client.jar"` 指定客户端文件。运行 `verify.ps1` 时使用 `-ClientJar` 参数。默认快速检查使用自建的小型测试夹具。
 
 ## 测试与验证脚本
 
@@ -20,8 +17,8 @@
 # 编译 Java 引擎并跑基础单测、版本同步、格式解析和渲染管线回归
 ./verify.ps1 -JdkHome 'C:/path/to/jdk'
 
-# 附加完整游戏资源下的三维编辑、背包、活塞和预算回归（需已准备 assets/vanilla）
-./verify.ps1 -Profile Full -JdkHome 'C:/path/to/jdk'
+# 附加三维编辑、背包、活塞和预算回归。复用已联动的客户端时可省略 -ClientJar
+./verify.ps1 -Profile Full -JdkHome 'C:/path/to/jdk' -ClientJar 'C:/path/to/client.jar'
 
 # 附加 Playwright 无头浏览器二维界面检查
 ./verify.ps1 -Ui -JdkHome 'C:/path/to/jdk'
@@ -44,7 +41,7 @@
 | `board/` | 二维画布时序、红石、活塞、流体、TNT、贴图及原版 26.3 对照脚本 |
 | `editor/` | 三维编辑、选区、材料统计、资源包管理、背包/快捷栏与界面测试 |
 | `render/` | Java 渲染管线、GPU/CPU 后端、LOD 流式、增量缓存、光照及性能基准测试 |
-| `release/` | 版本同步、资源准备、`package.ps1` 产物冒烟及模块校验 |
+| `release/` | 版本同步、客户端资源校验、`package.ps1` 产物冒烟及模块校验 |
 | `fixtures/` | 静态回归夹具（如 `tnt-fluid-26.3.json`、`forbidden-city-size.json`） |
 | `research/` | 历史对照基线、旧版引擎快照与采样记录（不参与常规构建） |
 
@@ -52,13 +49,16 @@
 
 ```powershell
 ./package.ps1 -JdkHome 'C:/path/to/jdk'
+node tools/verify/release/package-modules.cjs dist/投影渲染
 ```
 
-打包脚手架会编译 Java、重新构建带版本号与自动打补丁逻辑的 `投影预览.exe`、裁剪精简 Java 运行时并打包 Electron，一次性向 `dist/` 输出 **便携 ZIP**、**Windows 安装版（`*-setup.exe`）**、**增量补丁包（`*-patch.zip`）**、更新清单 **`latest.json`** 以及 SHA-256 校验文件。
+打包脚手架会编译 Java、重新构建带版本号与自动打补丁逻辑的 `投影渲染.exe`、裁剪精简 Java 运行时并打包 Electron，一次性向 `dist/` 输出 **便携 ZIP**、**Windows 安装版（`*-setup.exe`）**、**增量补丁包（`*-patch.zip`）**、更新清单 **`latest.json`** 以及 SHA-256 校验文件。
+
+本地打包和 GitHub Actions 发布均可在没有 Minecraft 客户端的环境中运行。便携包、安装包及增量补丁的 `assets/` 目录仅包含材料清单需要的 `item-stacks.json`。`package-modules.cjs` 会检查便携包中的堆叠数表和前端模块。
 
 版本更新流程：
 
-1. 修改并同步版本：`node tools/version.cjs --write 1.3.2`（支持三段/四段版本号，同步 `webapp/package-lock.json` 与 `webapp/renderer/app-version.js`）。
+1. 修改并同步版本：`node tools/version.cjs --write 1.3.5`（支持三段/四段版本号，同步 `webapp/package-lock.json` 与 `webapp/renderer/app-version.js`）。
 2. 更新 `docs/修复记录.md`，重新构建打包并跑全套 `./verify.ps1` 检查。
 3. 推送 Git 提交后，可运行 `node tools/publish-test-release.cjs <完整提交 SHA>` 自动校验全部 6 个制品 SHA-256 并发布到 GitHub Releases（版本号不带 `-` 后缀视为正式版并标为 Latest），或推送 `v*` 标签由 `.github/workflows/release.yml` 自动完成云端构建与发布。
 
@@ -69,10 +69,11 @@
 | `src/.../serve/RenderEngine.java` | 资源加载、投影打开、场景缓存管理与编辑会话 |
 | `src/.../schematic/ProjectionEdits.java` | 保留原 NBT 的方块修改、成对/活塞联动、撤销历史与原子写入 |
 | `src/.../schematic/SchematicFormats.java` | Java `.nbt` 与 Sponge v2/v3 `.schem` 统一导入 |
-| `tools/launcher/Launcher.cs` | 原生启动器 `投影预览.exe`（图形/CLI 统一入口与安装版重启热补丁应用） |
+| `tools/launcher/Launcher.cs` | 原生启动器 `投影渲染.exe`（图形/CLI 统一入口与安装版重启热补丁应用） |
 | `tools/installer/Setup.cs` | 单文件 Windows 安装向导与控制面板卸载程序 |
 | `webapp/main.js`、`preload.js`、`updater.js` | Electron 主进程单实例复用、受限 IPC、热重载 `--dev` 与双轨 GitHub 更新检查 |
-| `webapp/renderer/renderer.js`、`gpu-view.js`、`lod-stream.js` | Ore UI 主界、GPU 视图、自由漫游与分块网格传输 |
+| `webapp/renderer/workspace.js`、`workspace.css` | 工作区布局、侧栏切换、坐标轴与状态栏 |
+| `webapp/renderer/renderer.js`、`gpu-view.js`、`lod-stream.js` | 三维预览、GPU 视图、自由漫游与分块网格传输 |
 | `webapp/renderer/gpu-exporter.js`、`sheet-exporter.js`、`view-presets.js` | 离屏 GPU 导出管线、自适应双视角展示卡生成与 15 套标准预设视角 |
 | `webapp/renderer/command-router.js` | `/` 一级全局指令与 `//` 二级选区/编辑指令控制台 |
 | `webapp/renderer/projection-edit.js` | 三维编辑交互与快捷键控制 |

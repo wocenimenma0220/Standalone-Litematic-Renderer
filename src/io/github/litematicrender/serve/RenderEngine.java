@@ -38,9 +38,6 @@ public final class RenderEngine implements AutoCloseable {
     private SpriteAtlas atlas;
     private ModelBaker baker;
     private Path loadedPackRoot;
-    private Path loadedBaseJar;
-    private List<Path> loadedBuiltins = List.of();
-    private List<String> loadedBuiltinNames = List.of();
     private List<Path> loadedUserPacks = List.of();
     private List<String> loadedUserPackNames = List.of();
 
@@ -378,109 +375,73 @@ public final class RenderEngine implements AutoCloseable {
     }
 
 
-    public Path defaultPackRoot() {
-        return this.home.resolve("assets/vanilla");
+    public Path defaultPackRoot() throws java.io.IOException {
+        return io.github.litematicrender.resource.GameResources.clientJar(home);
     }
 
-    /** 内置资源从 assets/builtin 加载，优先级高于原版、低于用户导入资源。 */
-    /** 基础模型和实体纹理属于渲染基础设施，不作为可选外观包展示。 */
-
-    public List<Path> builtinPacks() {
-        return io.github.litematicrender.resource.BuiltinPacks.list(this.home);
-    }
-
-
-    public List<Path> visibleBuiltinPacks() {
-        return builtinPacks().stream()
-            .filter(io.github.litematicrender.resource.BuiltinPacks::visible)
-            .toList();
-    }
-
-
-    /** 资源加载顺序为原版、可选联动版本 JAR、内置包、用户导入包；列表末尾优先级最高。 */
+    /** 实例客户端为基础资源，用户导入的资源按列表顺序叠加。 */
     public Map<String, Object> loadResources(Path packRoot, List<String> imports) throws Exception {
-        return loadResources(packRoot, imports, null);
-    }
-
-    public Map<String, Object> loadResources(Path packRoot, List<String> imports, Path baseJar) throws Exception {
         cancelPreview();
         synchronized(this) {
         long resourceStart=System.nanoTime(),resourceStep=resourceStart;
         Map<String,Object> timings=new LinkedHashMap<>();
-        List<Path> builtin = builtinPacks();
         List<Path> user = imports == null ? List.of() : imports.stream().map(Path::of).toList();
-        Path resolvedBaseJar = (baseJar != null && Files.isRegularFile(baseJar)) ? baseJar : null;
-        String fingerprint=CacheFingerprint.resources(packRoot,resolvedBaseJar,builtin,user);
+        String fingerprint = CacheFingerprint.resources(packRoot, user);
         timings.put("fingerprintMillis",(System.nanoTime()-resourceStep)/1e6);resourceStep=System.nanoTime();
         boolean same = this.resources != null && packRoot.equals(this.loadedPackRoot)
-            && java.util.Objects.equals(resolvedBaseJar, this.loadedBaseJar)
-            && builtin.equals(this.loadedBuiltins) && user.equals(this.loadedUserPacks)&&fingerprint.equals(this.loadedResourceFingerprint);
+            && user.equals(this.loadedUserPacks) && fingerprint.equals(this.loadedResourceFingerprint);
         if (same) {
             Map<String, Object> hit = new LinkedHashMap<>();
             hit.put("blockKinds", this.registry.blockCount());
             hit.put("sprites", this.atlas.spriteCount());
             hit.put("atlasWidth", this.atlas.stitched.width);
             hit.put("atlasHeight", this.atlas.stitched.height);
-            hit.put("builtinPacks", this.loadedBuiltinNames);
             hit.put("importedPacks", this.loadedUserPackNames);
             hit.put("cached", true);
             hit.put("timings",timings);
             return hit;
         }
-        closeResources();
+        if (editsDirty) throw new IllegalStateException("请先保存投影修改");
         ResourceManager res = new ResourceManager(packRoot);
-        if (resolvedBaseJar != null) {
-            res.importPackUnchecked(resolvedBaseJar);
-        }
+        try {
+            List<String> userNames = new ArrayList<>();
+            for (Path p : user) {
+                res.importPackUnchecked(p);
+                userNames.add(p.getFileName().toString());
+            }
+            timings.put("packMillis",(System.nanoTime()-resourceStep)/1e6);resourceStep=System.nanoTime();
+            BlockRegistry reg = BlockRegistry.load(res);
+            timings.put("registryMillis",(System.nanoTime()-resourceStep)/1e6);resourceStep=System.nanoTime();
+            if(rendererFingerprint==null)rendererFingerprint=CacheFingerprint.tree(home.resolve("bin"));
+            String imageKey=CacheFingerprint.parts("resource-images-v2",rendererFingerprint,fingerprint);
+            var images=io.github.litematicrender.render.ResourceImageCache.load(home,imageKey,res);
+            Colormaps cm=images.colors();SpriteAtlas at=images.atlas();
+            timings.put("imageMillis",(System.nanoTime()-resourceStep)/1e6);
+            ModelBaker nextBaker = new ModelBaker(res, reg);
+            closeResources();
+            this.resources = res;
+            this.registry = reg;
+            this.colormaps = cm;
+            this.atlas = at;
+            this.baker = nextBaker;
+            this.loadedPackRoot = packRoot;
+            this.loadedUserPacks = user;
+            this.loadedUserPackNames = userNames;
+            this.loadedResourceFingerprint=fingerprint;
 
-        List<String> builtinNames = new ArrayList<>();
-        for (Path p : builtin) {
-            res.importPackUnchecked(p);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("blockKinds", reg.blockCount());
+            out.put("sprites", at.spriteCount());
+            out.put("atlasWidth", at.stitched.width);
+            out.put("atlasHeight", at.stitched.height);
+            out.put("importedPacks", userNames);
+            out.put("cached", false);
+            out.put("imageCacheHit",images.hit());
+            timings.put("totalMillis",(System.nanoTime()-resourceStart)/1e6);out.put("timings",timings);
+            return out;
+        } finally {
+            if (this.resources != res) res.close();
         }
-
-        for (Path p : visibleBuiltinPacks()) {
-            builtinNames.add(p.getFileName().toString());
-        }
-        List<String> userNames = new ArrayList<>();
-        for (Path p : user) {
-            res.importPackUnchecked(p);
-            userNames.add(p.getFileName().toString());
-        }
-        timings.put("packMillis",(System.nanoTime()-resourceStep)/1e6);resourceStep=System.nanoTime();
-        BlockRegistry reg = BlockRegistry.load(res);
-        timings.put("registryMillis",(System.nanoTime()-resourceStep)/1e6);resourceStep=System.nanoTime();
-        if(rendererFingerprint==null)rendererFingerprint=CacheFingerprint.tree(home.resolve("bin"));
-        String imageKey=CacheFingerprint.parts("resource-images-v2",rendererFingerprint,fingerprint);
-        var images=io.github.litematicrender.render.ResourceImageCache.load(home,imageKey,res);
-        Colormaps cm=images.colors();SpriteAtlas at=images.atlas();
-        timings.put("imageMillis",(System.nanoTime()-resourceStep)/1e6);
-        this.resources = res;
-        this.registry = reg;
-        this.colormaps = cm;
-        this.atlas = at;
-        this.baker = new ModelBaker(res, reg);
-        this.loadedPackRoot = packRoot;
-        this.loadedBaseJar = resolvedBaseJar;
-        this.loadedBuiltins = builtin;
-        this.loadedBuiltinNames = builtinNames;
-        this.loadedUserPacks = user;
-        this.loadedUserPackNames = userNames;
-        this.loadedResourceFingerprint=fingerprint;
-        // 资源变化后，已经解析的投影状态必须失效。
-        this.schematic = null;
-        this.schematicPath = null;
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("blockKinds", reg.blockCount());
-        out.put("sprites", at.spriteCount());
-        out.put("atlasWidth", at.stitched.width);
-        out.put("atlasHeight", at.stitched.height);
-        out.put("builtinPacks", builtinNames);
-        out.put("importedPacks", userNames);
-        out.put("cached", false);
-        out.put("imageCacheHit",images.hit());
-        timings.put("totalMillis",(System.nanoTime()-resourceStart)/1e6);out.put("timings",timings);
-        return out;
         }
     }
 
@@ -688,7 +649,7 @@ public final class RenderEngine implements AutoCloseable {
         SceneBuilder preparedBuilder=streamBuilder!=null&&streamRealLighting==realLighting&&streamLightingEnabled==lightingEnabled?streamBuilder:null;
         this.sceneLightingEnabled=lightingEnabled;
         this.sceneRealLighting=realLighting;
-        String key = this.schematicDigest + "|" + this.loadedBuiltinNames + "|" + this.loadedUserPackNames
+        String key = this.schematicDigest + "|" + this.loadedResourceFingerprint
             + "|" + System.identityHashCode(this.baker) + "|" + this.versionConfig.fingerprint() + "|" + realLighting + "|" + lightingEnabled;
         if (this.scene != null && key.equals(this.sceneKey)) {
             this.sceneFromMesh = true;
@@ -866,7 +827,7 @@ public final class RenderEngine implements AutoCloseable {
             };
             var metadata=exportStreamScene(atlasFile,meshFile,true,realLighting,lightingEnabled,snapshot,overview,progress);
             if(liveJob!=null){linkOrCopy(atlasFile,work.resolve("atlas.png"));linkOrCopy(meshFile,work.resolve("mesh.lmesh"));}
-            if(!CacheFingerprint.file(schematicPath).equals(schematicDigest)||!CacheFingerprint.resources(loadedPackRoot,loadedBaseJar,loadedBuiltins,loadedUserPacks).equals(loadedResourceFingerprint))throw new java.io.IOException("投影或材质包在准备期间发生变化，请重新打开。");
+            if(!CacheFingerprint.file(schematicPath).equals(schematicDigest)||!CacheFingerprint.resources(loadedPackRoot,loadedUserPacks).equals(loadedResourceFingerprint))throw new java.io.IOException("投影或材质包在准备期间发生变化，请重新打开。");
             metadata.put("meshBuildCount",1);entry=cache.publish(key,work,metadata);success=true;
             var result=entry.result();result.put("meshBuildCount",1);result.put("diskCacheHit",false);result.put("exportMillis",System.currentTimeMillis()-begin);return result;
         }finally{if(!success)cache.discard(work);}
@@ -1056,13 +1017,15 @@ public final class RenderEngine implements AutoCloseable {
                 this.schematic.rematerialize(this.registry, this.versionConfig);
                 this.materializedMappingFingerprint = this.versionConfig.fingerprint();
                 clearStream();
-                scene=null;sceneKey=null;sceneBuilder=null;selectedScene=null;selectedSceneKey=null;picker=null;pickedScene=null;
+                scene=null;sceneKey=null;sceneBuilder=null;selectedScene=null;selectedSceneKey=null;
+                picker=null;pickedScene=null;inspector=null;
             }
             return this.schematic;
         }
         LitematicaSchematic schem = LitematicaSchematic.load(file);
         clearStream();
-        scene=null;sceneKey=null;sceneBuilder=null;selectedScene=null;selectedSceneKey=null;picker=null;pickedScene=null;
+        scene=null;sceneKey=null;sceneBuilder=null;selectedScene=null;selectedSceneKey=null;
+        picker=null;pickedScene=null;inspector=null;
         schem.materialize(this.registry, this.versionConfig);
         this.materializedMappingFingerprint = this.versionConfig.fingerprint();
         this.schematic = schem;
@@ -1072,7 +1035,22 @@ public final class RenderEngine implements AutoCloseable {
         return schem;
     }
 
+    public void unloadResources() {
+        cancelPreview();
+        synchronized (this) {
+            if (editsDirty) throw new IllegalStateException("请先保存投影修改");
+            closeResources();
+            edits = null;
+            editWorkingPath = null;
+        }
+    }
+
     private void closeResources() {
+        this.schematic = null;
+        this.schematicPath = null;
+        this.editBaseBuilder = null;
+        this.editAtlasImage = null;
+        this.materialKey = null;
         clearStream();scene=null;sceneKey=null;sceneBuilder=null;selectedScene=null;selectedSceneKey=null;
         if (this.resources != null) {
             this.resources.close();
@@ -1084,7 +1062,6 @@ public final class RenderEngine implements AutoCloseable {
         this.baker = null;
         this.pickedScene=null;this.picker=null;this.inspector=null;
         this.loadedPackRoot = null;
-        this.loadedBaseJar = null;
     }
 
     @Override

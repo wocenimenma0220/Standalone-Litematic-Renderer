@@ -12,7 +12,7 @@ import java.util.*;
 public class ExportBoardEntities {
  public static void main(String[] args)throws Exception{
   Path root=Path.of(args[0]),out=root.resolve("webapp/renderer/board-entities");Files.createDirectories(out);
-  try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+  try(var resources=CliRenderer.openResources(root)){
    var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");
    List<String> ids=new ArrayList<>(List.of("minecart","chest_minecart","furnace_minecart","hopper_minecart","tnt_minecart","command_block_minecart","spawner_minecart","snow_golem","iron_golem","piglin","piglin_baby"));
    for(String wood:EntityGeometry.WOODS){ids.add(wood+ (wood.equals("bamboo")?"_raft":"_boat"));ids.add(wood+(wood.equals("bamboo")?"_chest_raft":"_chest_boat"));}

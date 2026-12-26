@@ -62,7 +62,7 @@
     { key: 'exportTime', label: '生成时间', category: '版本与时间', sample: '2026-11-22 23:45:00' },
     { key: 'fileName', label: '文件名', category: '文件与渲染', sample: 'warehouse_v2.litematic' },
     { key: 'fileSize', label: '文件大小', category: '文件与渲染', sample: '184 KB' },
-    { key: 'renderAngles', label: '渲染角度', category: '文件与渲染', sample: '45°/30° · 225°/30°' },
+    { key: 'renderAngles', label: '渲染角度', category: '文件与渲染', sample: '45°/30°，225°/30°' },
     { key: 'resourcePacks', label: '材质包', category: '文件与渲染', sample: '默认 + 2 个扩展包' },
   ];
 
@@ -92,7 +92,7 @@
       role: 'brand',
       title: '软件名称',
       visible: true,
-      text: '投影预览',
+      text: '投影渲染',
       fontSize: 21,
       bold: true,
       color: '#f5f6f8',
@@ -113,7 +113,7 @@
       role: 'subtitle',
       title: '副标题署名',
       visible: true,
-      text: 'LiteKinda · Litematic Render',
+      text: 'Litematic Render by LiteKinda',
       fontSize: 13,
       bold: false,
       color: '#9ca1ae',
@@ -553,7 +553,7 @@
       if (fieldKey === 'renderAngles' && ctx.view1) {
         return ctx.panelLayout === 'single'
           ? `${Math.round(ctx.view1.yaw)}° / ${Math.round(ctx.view1.slant)}°`
-          : `${Math.round(ctx.view1.yaw)}°/${Math.round(ctx.view1.slant)}° · ${Math.round(ctx.view2?.yaw ?? 225)}°/${Math.round(ctx.view2?.slant ?? 30)}°`;
+          : `${Math.round(ctx.view1.yaw)}°/${Math.round(ctx.view1.slant)}°，${Math.round(ctx.view2?.yaw ?? 225)}°/${Math.round(ctx.view2?.slant ?? 30)}°`;
       }
       if (fieldKey === 'resourcePacks' && Array.isArray(ctx.packs)) {
         return ctx.packs.length ? `默认 + ${ctx.packs.length} 个材质包` : '仅原版默认材质';
@@ -615,10 +615,10 @@
       case 'fileSize':
         return formatBytes(info.fileSizeBytes);
       case 'renderAngles':
-        if (!ctx.view1) return '45°/30° · 225°/30°';
+        if (!ctx.view1) return '45°/30°，225°/30°';
         return ctx.panelLayout === 'single'
           ? `${Math.round(ctx.view1.yaw)}° / ${Math.round(ctx.view1.slant)}°`
-          : `${Math.round(ctx.view1.yaw)}°/${Math.round(ctx.view1.slant)}° · ${Math.round(ctx.view2?.yaw ?? 225)}°/${Math.round(ctx.view2?.slant ?? 30)}°`;
+          : `${Math.round(ctx.view1.yaw)}°/${Math.round(ctx.view1.slant)}°，${Math.round(ctx.view2?.yaw ?? 225)}°/${Math.round(ctx.view2?.slant ?? 30)}°`;
       case 'resourcePacks': {
         const packs = Array.isArray(ctx.packs) ? ctx.packs : [];
         return packs.length ? `默认 + ${packs.length} 个材质包` : '仅原版默认材质';

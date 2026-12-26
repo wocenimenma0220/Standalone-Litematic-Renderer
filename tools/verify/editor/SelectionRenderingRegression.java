@@ -19,7 +19,7 @@ public final class SelectionRenderingRegression {
         settings.interactiveMaxEdge=64;var preview=SchematicRenderer.render(null,mesh,null,atlas,settings);check(Arrays.stream(preview.pixels()).anyMatch(p->p>>>24==26),"interactive settings dropped selection");
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
         try(var engine=new RenderEngine(root)){
-            Path fixture=root.resolve("tools/verify/feature-output/water-trapdoors.litematic");engine.loadResources(root.resolve("assets/vanilla"));engine.open(fixture);
+            Path fixture=root.resolve("tools/verify/feature-output/water-trapdoors.litematic");engine.loadResources(engine.defaultPackRoot());engine.open(fixture);
             var hit=engine.selectBlock(new double[]{4,4,8},new double[]{0,-1,0},64);check(Boolean.TRUE.equals(hit.get("hit")),"voxel selection missed saved blocks");
             check(Boolean.FALSE.equals(engine.selectBlock(new double[]{-10,4,-10},new double[]{0,-1,0},64).get("hit")),"empty ray selected a block");
             engine.exportStreamScene(out.resolve("atlas.png"),out.resolve("mesh.lmesh"),true,true,false);

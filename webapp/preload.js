@@ -80,7 +80,7 @@ contextBridge.exposeInMainWorld('engine', {
   exportSelectionScene: options=>ipcRenderer.invoke('engine:exportSelectionScene',options),
   releaseSelection: ()=>ipcRenderer.invoke('engine:releaseSelection'),
   readSelectionChunk:(id,offset,length)=>ipcRenderer.invoke('engine:readSelectionChunk',{id,offset,length}),
-  loadResources: (root) => ipcRenderer.invoke('engine:loadResources', root),
+  loadResources: (instanceDir) => ipcRenderer.invoke('engine:loadResources', instanceDir),
   open: (file) => ipcRenderer.invoke('engine:open', file),
   render: (params) => ipcRenderer.invoke('engine:render', params),
   renderPreview: (params) => ipcRenderer.invoke('engine:renderPreview', params),
@@ -126,7 +126,6 @@ contextBridge.exposeInMainWorld('packs', {
   list: () => ipcRenderer.invoke('packs:list'),
   import: (path) => ipcRenderer.invoke('packs:import', path),
   remove: (path) => ipcRenderer.invoke('packs:remove', path),
-  removeBuiltin: (name) => ipcRenderer.invoke('packs:removeBuiltin', name),
   move: (path, direction) => ipcRenderer.invoke('packs:move', { path, direction }),
 });
 
@@ -134,7 +133,6 @@ contextBridge.exposeInMainWorld('mcLink', {
   inspect: (options) => ipcRenderer.invoke('mc:inspect', options),
   chooseDir: () => ipcRenderer.invoke('mc:chooseDir'),
   unlink: () => ipcRenderer.invoke('mc:unlink'),
-  setUseJarAssets: (enabled) => ipcRenderer.invoke('mc:setUseJarAssets', enabled),
   syncPacks: (request) => ipcRenderer.invoke('mc:syncPacks', request),
 });
 

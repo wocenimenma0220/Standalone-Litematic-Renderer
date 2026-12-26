@@ -7,7 +7,14 @@ function drawMaterials() {
   const query=$('materialSearch').value.trim().toLowerCase();
   for(const [key,id] of [['building','buildingMaterials'],['contents','containerMaterials']]) {
     const panel=$(id);panel.replaceChildren();const table=document.createElement('table'),head=document.createElement('thead'),header=document.createElement('tr');
-    for(const label of ['','物品名','数量','需盒']){const th=document.createElement('th');th.textContent=label;header.append(th);}head.append(header);table.append(head);
+    for (const label of ['', '物品名', '数量', '潜影盒数']) {
+      const th = document.createElement('th');
+      th.textContent = label;
+      if (label === '潜影盒数') th.title = '每盒 27 格，达到半盒时显示所需盒数';
+      header.append(th);
+    }
+    head.append(header);
+    table.append(head);
     const body=document.createElement('tbody');const rows=materialReport?.[key]||[];
     for(const row of rows.filter(r=>!query||(r.name+' '+r.id).toLowerCase().includes(query))) {
       const tr=document.createElement('tr'),icon=document.createElement('td'),name=document.createElement('td'),count=document.createElement('td'),boxes=document.createElement('td');tr.dataset.itemId=row.id;icon.className='material-icon';
@@ -17,7 +24,15 @@ function drawMaterials() {
     }
     table.append(body);panel.append(table);if(!body.children.length){const empty=document.createElement('p');empty.className='muted small';empty.textContent=query?'没有匹配的物品':'没有已知材料';panel.append(empty);}
   }
-  if(materialReport){$('materialSummary').textContent='建材 '+materialReport.building.length+' 种 · 容器内容物 '+materialReport.contents.length+' 种；潜影盒 27 格，达到半盒才显示需盒数。';$('materialWarnings').textContent=materialReport.warnings.join(' ');$('materialConvertWater').textContent=materialWaterAsIce?'恢复水桶统计':'水桶换算为冰';$('materialConvertWater').disabled=!materialReport.waterBucketCount;$('materialConversion').hidden=!materialWaterAsIce;$('materialConversion').textContent='已将建材中的 '+Number(materialReport.waterBucketCount).toLocaleString('zh-CN')+' 桶水按 1:1 换算为普通冰，并合并已有冰；导出采用当前结果。容器内物品保持原样。';}
+  if (materialReport) {
+    $('materialSummary').textContent = `建材 ${materialReport.building.length} 种，容器内容物 ${materialReport.contents.length} 种`;
+    $('materialWarnings').textContent = materialReport.warnings.join(' ');
+    $('materialConvertWater').textContent = materialWaterAsIce ? '恢复水桶统计' : '水桶换算为冰';
+    $('materialConvertWater').disabled = !materialReport.waterBucketCount;
+    $('materialConversion').hidden = !materialWaterAsIce;
+    const buckets = Number(materialReport.waterBucketCount).toLocaleString('zh-CN');
+    $('materialConversion').textContent = `建材中 ${buckets} 桶水已按 1∶1 计入普通冰。仅换算建材，导出采用换算结果。`;
+  }
 }
 async function showMaterials() {
   if(!state.file||state.rendering||state.scenePreparing)return;

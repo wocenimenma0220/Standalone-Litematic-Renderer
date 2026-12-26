@@ -31,7 +31,7 @@ public class EntityRegression {
         var palette = new BlockState[cells.length+1]; palette[0]=BlockState.air();
         var storage = new long[(cells.length+7)/8];
         for (int i=0;i<cells.length;i++) { palette[i+1]=cells[i]; storage[i/8]|=(long)(i+1)<<((i%8)*8); }
-        var container = new LitematicaSchematic.BlockContainer(cells.length,1,1,8,storage,palette);
+        var container = new LitematicaSchematic.BlockContainer(cells.length,1,1,8,PackedLongArray.wrap(storage),palette);
         var region = new LitematicaSchematic.Region("entities",Vec3i.ZERO,new Vec3i(cells.length,1,1),container,entities);
         var builder = new SceneBuilder(registry,baker,colors,atlas);
         builder.addRegion(region,new int[]{0,0,0});
@@ -44,7 +44,7 @@ public class EntityRegression {
     }
     public static void main(String[] args) throws Exception {
         Path root=Path.of(args[0]); output=Path.of(args[1]); Files.createDirectories(output);
-        try (ResourceManager resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try (ResourceManager resources=CliRenderer.openResources(GameResources.clientJar(root),root)) {
             registry=BlockRegistry.load(resources); baker=new ModelBaker(resources,registry);
             colors=new Colormaps(); colors.load(resources); atlas=SpriteAtlas.load(resources,"blocks");
             FontRenderer font=FontRenderer.load(resources);

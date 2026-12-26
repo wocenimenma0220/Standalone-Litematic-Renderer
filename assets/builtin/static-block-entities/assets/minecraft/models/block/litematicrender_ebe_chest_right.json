@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:block/litematicrender_ebe_template_chest_right",
-  "textures": {
-    "chest": "minecraft:entity/chest/normal_right"
-  }
-}

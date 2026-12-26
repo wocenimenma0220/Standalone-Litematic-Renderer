@@ -4,51 +4,53 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'none'; img-src 'self' data: file:; media-src 'self' file:; style-src 'self'; script-src 'self'; connect-src 'self' file:;" />
-  <title>投影预览</title>
+  <title>投影渲染</title>
   <link rel="icon" href="../icon.png" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="board.css" />
   <link rel="stylesheet" href="board-source.css" />
   <link rel="stylesheet" href="projection-edit.css" />
+  <link rel="stylesheet" href="workspace.css" />
 </head>
 <body>
   <div class="titlebar">
     <img class="brand-icon" src="../icon.png" alt="" />
-    <span class="appname">投影预览</span>
-    <span class="version-badge" id="appVersionBadge"></span>
+    <span class="appname">投影渲染</span>
     <nav class="menu">
       <button class="menubtn" id="menuFile">文件</button>
       <div class="menu-item-wrap">
-        <button class="menubtn" id="menuSettings" aria-haspopup="true" aria-expanded="false" title="设置导出模式样式、版本映射与偏好">设置</button>
+        <button class="menubtn" id="menuSettings" aria-haspopup="true" aria-expanded="false" title="设置自动出图样式、版本映射与偏好">设置</button>
         <div class="dropdown hidden" id="menuSettingsDrop">
-          <button id="menuSheetSettings" type="button">导出模式设置…</button>
+          <button id="menuSheetSettings" type="button">展示图设置…</button>
           <div class="menusep"></div>
           <button id="menuSettingsVersionMap" type="button">跨版本方块映射…</button>
-          <button id="menuSettingsMcLink" type="button">MC 本地资源联动…</button>
+          <button id="menuSettingsMcLink" type="button">Minecraft 游戏实例…</button>
           <button id="menuSettingsKeys" type="button">自定义按键…</button>
         </div>
       </div>
-      <button class="menubtn" id="menuKeys">按键</button>
-      <button class="menubtn" id="menuCommands">指令</button>
-      <button class="menubtn" id="menuMcLink" title="联动本地 Minecraft 版本文件夹（resourcepacks / schematics / 版本检测）">MC联动</button>
+      <button class="menubtn" id="menuKeys">快捷键</button>
+      <button class="menubtn" id="menuCommands">指令表</button>
+      <button class="menubtn" id="menuMcLink" title="选择 Minecraft Java 游戏实例，管理资源包和投影">游戏实例</button>
       <button class="menubtn" id="menuHelp" title="查看操作说明、MC 本地联动与高低版本方块映射介绍">帮助</button>
-      <button class="menubtn" id="menuBoard">二维搭建</button><button class="menubtn" id="menuEditProjection">更改投影 (G)</button>
       <div class="dropdown hidden" id="menuFileDrop">
         <button id="menuOpenSchematic">打开投影 / 结构…</button>
         <button id="menuImportPack">导入材质包…</button>
         <button id="menuImportPackFolder">导入材质包文件夹…</button>
-        <button id="menuLinkMcDir">关联 MC 版本文件夹…</button>
+        <button id="menuLinkMcDir">选择游戏实例…</button>
         <button id="menuVersionMapping">跨版本方块映射…</button>
         <div class="menusep"></div>
         <button id="menuMaterials" disabled>查看 / 导出材料清单…</button>
         <button id="menuExportPng" disabled>导出 PNG…</button>
         <button id="menuExportGif" disabled>导出 360° 旋转 GIF…</button>
         <div class="menusep"></div>
+        <button id="menuAbout">关于投影渲染</button>
         <button id="menuCheckUpdate">检查更新…</button>
         <div class="menusep"></div>
         <button id="menuQuit">退出</button>
       </div>
     </nav>
+    <div class="titlebar-spacer"></div>
+    <span id="documentName"></span>
     <div class="titlebar-spacer"></div>
     <button id="btnCheckUpdate" class="titlebar-update-btn" type="button" title="检查版本更新">检查更新</button>
     <div class="window-controls" aria-label="窗口控制">
@@ -70,264 +72,256 @@
     <div><strong>松开以打开投影</strong><p id="fileDropMessage">拖入一个 .litematic 文件</p></div>
   </div>
 
+  <nav class="workspace-bar" aria-label="工作区">
+    <button id="menuPreview" aria-pressed="true">三维预览</button>
+    <button id="menuEditProjection" aria-pressed="false">投影编辑</button>
+    <button id="menuBoard">二维搭建</button>
+    <span class="divider"></span>
+    <div class="view-tools">
+      <select id="viewPreset" aria-label="视角预设"></select>
+      <button id="btnRotate90" title="水平旋转 90°" aria-label="水平旋转 90°"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13a9 9 0 1 1 10 8M3 6v7h7"/></svg></button>
+      <button id="btnFlipSlant" title="切换俯仰" aria-label="切换俯仰"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/></svg></button>
+      <button id="btnFly">漫游</button>
+    </div>
+    <button id="btnSheetExit">关闭自动出图</button>
+    <span class="spacer"></span>
+    <button id="btnOpen" title="打开投影或结构文件"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V5h7l2 3h8v2 M2 19l3-8h17l-3 8Z"/></svg>打开</button>
+    <button id="outputPanelButton" class="primary" data-tool="output"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导出</button>
+    <button id="btnToggleSidebar" aria-controls="sidebar" aria-expanded="true" title="收起属性面板"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3Z M15 4v16"/></svg></button>
+  </nav>
   <div class="app">
+    <nav class="tool-rail" aria-label="工具">
+      <button data-tool="view" aria-pressed="true"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8v9l9 5 9-5V8Z M3 8l9 5 9-5 M12 13v9"/></svg>属性</button>
+      <button data-tool="cut"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>剖切</button>
+      <button data-tool="search"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6"/></svg>搜索</button>
+      <button id="btnMaterials" title="查看或导出材料清单" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></svg>材料</button>
+      <span class="divider"></span>
+      <button data-tool="assets"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v12H3Z M3 11h18"/></svg>资源</button>
+      <button data-tool="performance"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a10 10 0 1 1 16 0H4Z M12 14l5-6M6 12H5M12 6V5"/></svg>性能</button>
+      <span class="spacer"></span>
+      <button id="openCommand"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 18h8"/></svg>指令</button>
+      <button id="btnFullscreen"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg><span>全屏</span></button>
+    </nav>
     <div class="sidebar-shell" id="sidebarPanel">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <span class="dot"></span>
-        <div>
-          <h1>投影预览</h1>
-          <p id="engineStatus" class="muted">正在启动渲染引擎…</p>
-        </div>
-      </div>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/file-chest.png" width="16" height="16" alt="" aria-hidden="true" />投影文件</h2>
-        <button id="btnOpen" class="primary">打开投影 / 结构…</button>
-        <div id="fileInfo" class="fileinfo hidden"></div>
-        <div id="fileVersionBanner" class="version-banner hidden">
-          <span id="fileVersionBannerText" class="version-banner-text"></span>
-          <button id="btnOpenVersionMapping" type="button" class="mini-pill-btn">映射设置…</button>
-        </div>
-      </section>
-
-      <section class="group" id="blockSearchPanel"><h2><img class="section-icon" src="icons/search-redstone.png" width="16" height="16" alt="" aria-hidden="true" />方块搜索与定位</h2>
-        <input id="blockSearchQuery" type="search" maxlength="128" placeholder="中文名称或方块 ID" aria-label="搜索投影中的方块" />
-        <div class="block-search-actions"><button id="blockSearchRun">搜索</button><button id="blockSearchClear">清除</button></div>
-        <label class="check"><input id="blockSearchDim" type="checkbox" checked />淡化模型，突出匹配位置</label>
-        <p id="blockSearchStatus" class="muted small" aria-live="polite">打开投影后搜索。</p>
-        <div class="block-search-actions"><button id="blockSearchLocate" disabled>定位当前</button><button id="blockSearchPrev" disabled>上一个</button><button id="blockSearchNext" disabled>下一个</button></div>
-      </section>
-      <section class="group"><h2><img class="section-icon" src="icons/materials-book.png" width="16" height="16" alt="" aria-hidden="true" />投影材料</h2><button id="btnMaterials" disabled>查看 / 导出材料清单…</button></section>
-      <section class="group">
-        <h2><img class="section-icon" src="icons/player-steve.png" width="16" height="16" alt="" aria-hidden="true" />玩家头颅</h2>
-        <label class="check"><input id="skinOnline" type="checkbox" checked />允许联网获取皮肤</label>
-        <p class="muted small" id="skinInfo">优先使用本地缓存，获取失败时显示 Steve。</p>
-        <input class="skinplayer" id="skinPlayer" type="text" placeholder="玩家名或 UUID" aria-label="导入皮肤对应的玩家名或 UUID" />
-        <button id="skinImport">导入皮肤 PNG…</button>
-      </section>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/packs-painting.png" width="16" height="16" alt="" aria-hidden="true" />材质包</h2>
-        <div id="mcLinkSidebarBar" class="mc-link-sidebar">
-          <div class="mc-link-sidebar-top">
-            <span class="mc-link-badge" id="mcLinkSidebarBadge">MC 未联动</span>
-            <button id="btnSidebarMcLink" type="button" class="mc-link-sidebar-btn">联动目录…</button>
+    <aside class="sidebar" id="sidebar" aria-label="属性面板">
+      <div data-panel="view">
+        <section class="group">
+          <h2>投影文件</h2>
+          <p id="emptyFile" class="muted small">尚未打开投影</p>
+          <div id="fileInfo" class="fileinfo hidden"></div>
+          <div id="fileVersionBanner" class="version-banner hidden">
+            <span id="fileVersionBannerText" class="version-banner-text"></span>
+            <button id="btnOpenVersionMapping" type="button" class="mini-pill-btn">映射设置…</button>
           </div>
-          <p class="muted small" id="mcLinkSidebarDetail">可导入 MC 版本目录同步材质包与 schematics。</p>
-        </div>
-        <p class="muted small">内置材质包可删除；导入包可调整顺序，越靠下优先级越高。</p>
-        <ul id="packList" class="packlist"></ul>
-      </section>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/render-eye.png" width="16" height="16" alt="" aria-hidden="true" />预览渲染</h2>
-        <div class="field">
-          <label for="previewBackend">渲染方式</label>
-          <select id="previewBackend">
-            <option value="gpu" selected>GPU · 实时 3D</option>
-            <option value="cpu">CPU · 软件渲染</option>
-          </select>
-        </div>
-        <p class="muted small" id="previewBackendInfo">GPU 支持实时旋转、缩放和漫游。</p>
-        <div class="field"><label for="projectionMode">模型加载</label><select id="projectionMode"><option value="auto">自动选择</option><option value="full">完整加载</option><option value="streaming">大投影 · 分块加载</option></select></div>
-        <input id="largeProjection" type="checkbox" hidden />
-        <p id="projectionModeInfo" class="muted small">根据方块数量与空间范围自动选择，小投影完整加载，大投影先看总览。</p>
-        <p class="muted small">开启后先显示简化总览，再按视角逐块补充完整细节；已载入部分会保留。</p>
-        <label class="check"><input id="lodPreview" type="checkbox" checked />按距离调整细节（LOD）</label>
-        <p class="muted small">大投影渲染开启时，近处保留完整细节；关闭 LOD 后区块始终使用完整精度。PNG / GIF 始终保持完整精度。</p>
-        <p class="muted small" id="streamInfo"></p>
-        <p class="muted small" id="pageReadInfo"></p>
-        <div class="field">
-          <label for="preloadMode">细节加载方式</label>
-          <select id="preloadMode">
-            <option value="distance">当前视距预渲染</option>
-            <option value="full">完整投影预渲染</option>
-            <option value="streaming" selected>边加载边渲染</option>
-          </select>
-        </div>
-        <button id="btnPreload" type="button" disabled>开始预渲染</button>
-        <p class="muted small" id="preloadInfo">随视角按需加载，缓存中的细节可重复使用。</p>
-        <p class="muted small">控制已生成细节的提前加载范围。完整区块按视角优先生成，其余继续后台补齐；预览可同时操作。缓存不足会暂停，可提高上限后继续。</p>
-        <div class="field">
-          <label for="geometryBudget">预览几何缓存上限（MB）</label>
-          <input id="geometryBudget" type="number" min="32" max="16384" step="1" value="256" />
-        </div>
-        <p class="muted small">32–16384 MB，初始值按机器内存选择，可手动调整。投影、光照和贴图另占内存。</p>
-        <div class="field">
-          <label for="viewDistance">漫游视距 <span id="viewDistanceVal" class="val">6 区块</span></label>
-          <div class="distance-controls">
-            <input id="viewDistance" type="range" min="1" max="128" step="1" value="6" />
-            <input id="viewDistanceNumber" type="number" min="1" max="128" step="1" value="6" aria-label="漫游视距（区块）" />
-          </div>
-        </div>
-        <p class="muted small">1–128 区块，默认 6；每区块宽 16 格。仅限制漫游中的水平范围，轨道总览与导出显示完整投影。</p>
-      </section>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/cache-command.png" width="16" height="16" alt="" aria-hidden="true" />磁盘场景缓存</h2>
-        <div class="field"><label for="sceneCacheLimit">缓存限额（MB）</label><input id="sceneCacheLimit" type="number" min="0" max="131072" step="256" value="4096" /></div>
-        <p class="muted small">再次打开大投影时复用完整画面。0 为关闭；256–131072 MB。使用期间保留当前场景。</p>
-        <label class="check"><input id="clearCacheOnExit" type="checkbox" checked />关闭应用时清理渲染缓存</label>
-        <p class="muted small">默认开启；关闭后可在下次启动时复用场景缓存。</p>
-        <button id="sceneCacheClear">清理未使用缓存</button><p id="sceneCacheInfo" class="muted small"></p>
-      </section>
-      <section class="group">
-        <h2><img class="section-icon" src="icons/lighting-glowstone.png" width="16" height="16" alt="" aria-hidden="true" />光照</h2>
-        <div class="lighting-controls"><label class="check"><input id="lightingEnabled" type="checkbox" checked />开启光照渲染</label>
-        <label class="check"><input id="realLighting" type="checkbox" checked />平滑光照</label></div>
-        <p class="muted small">开启光照渲染后计算明暗；平滑光照让顶点之间自然过渡。关闭平滑光照使用明亮效果，关闭光照渲染直接显示材质。</p>
-      </section>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/camera-compass.png" width="16" height="16" alt="" aria-hidden="true" />视角</h2>
-        <div class="field">
-          <label for="rotation">水平旋转 <span id="rotationVal" class="val">45°</span></label>
-          <input type="range" id="rotation" min="0" max="360" step="1" value="45" />
-        </div>
-        <div class="field">
-          <label for="slant">俯仰角 <span id="slantVal" class="val">30°</span></label>
-          <input type="range" id="slant" min="-90" max="90" step="1" value="30" />
-        </div>
-        <div class="field">
-          <label for="zoom">缩放 <span id="zoomVal" class="val">1.00×</span></label>
-          <input type="range" id="zoom" min="0.05" max="20" step="0.05" value="1" />
-        </div>
-        <div class="field">
-          <label for="viewPreset">视角预设</label>
-          <select id="viewPreset"></select>
-        </div>
-        <div class="presets">
-          <button data-preset="iso">等轴 45/35.3</button>
-          <button data-preset="dimetric">二轴 45/30</button>
-          <button data-preset="dimetric_wiki">Wiki 135/30</button>
-          <button data-preset="front">正视 0/0</button>
-          <button data-preset="top">俯视 0/89</button>
-          <button data-preset="left">左视 -90/0</button>
-        </div>
-        <div class="preset-tools">
-          <button id="btnRotate90" type="button" title="水平方向顺时针旋转 90°">水平 +90°</button>
-          <button id="btnFlipSlant" type="button" title="在仰视 / 平视 / 俯视之间切换">俯仰切换</button>
-        </div>
-        <p class="muted small">在预览区拖动即可旋转，滚轮缩放；按 V 进入漫游。</p>
-        <label class="check"><input id="showCoordinates" type="checkbox" />显示自身坐标</label>
-        <button id="btnFly">进入漫游 (V)</button>
-        <p id="flyHint" class="muted small hidden">
-          漫游中：<b>W/A/S/D</b> 移动，<b>空格</b> 上升，<b>Shift / C</b> 下降，<b>Ctrl</b> 加速；移动鼠标转视角，<b>左键</b>查看准星所指方块或实体，<b>Esc</b> 释放鼠标，<b>V</b> 退出。
-        </p>
-        <p id="flyMouseHint" class="muted small hidden"></p>
-      </section>
-
-      <section class="group">
-        <h2><img class="section-icon" src="icons/selection-axe.png" width="16" height="16" alt="" aria-hidden="true" />查看内部</h2>
-        <label class="check"><input id="selectionRenderEnabled" type="checkbox" disabled />启用选择渲染</label>
-        <label class="check"><input id="selectionEnabled" type="checkbox" disabled />选择渲染工具 (B)</label>
-        <p class="muted small">选择渲染控制显示；工具只负责选点。关闭工具仍保留选区显示。</p>
-        <div class="field"><label for="selectionMode">显示范围</label><select id="selectionMode" disabled><option value="region">圈选区域</option><option value="layer">逐层查看</option></select></div>
-        <div id="selectionCornerControls" class="field"><label for="selectionActiveCorner">移动角点</label><select id="selectionActiveCorner" disabled><option value="0">角点 1</option><option value="1">角点 2</option></select></div>
-        <div id="selectionLayerControls" class="hidden"><label for="selectionLayer">高度 Y</label><div class="distance-controls"><input id="selectionSlider" type="range" min="0" max="1" value="0" /><input id="selectionLayer" type="number" step="1" value="0" aria-label="查看层高度" /></div></div>
-        <p id="selectionInfo" class="muted small" aria-live="polite"></p>
-        <p id="selectionMeshInfo" class="muted small" aria-live="polite"></p>
-        <p id="selectionHelp" class="muted small">开启后左键选角点 1，右键选角点 2；Alt＋滚轮沿观察方向移动当前角点，逐层模式下切换高度。漫游移动与转向照常，选择优先于查看方块。</p>
-        <div class="button-row">
-          <button id="selectionReset" type="button">清除角点</button>
-          <button id="openCommand" type="button">输入指令 (/)</button>
-        </div>
-      </section>
-      <section class="group">
-        <h2><img class="section-icon" src="icons/output-map.png" width="16" height="16" alt="" aria-hidden="true" />输出</h2>
-        <div class="field">
-          <label for="size">分辨率</label>
-          <select id="size">
-            <option value="512">512 × 512</option>
-            <option value="1024" selected>1024 × 1024</option>
-            <option value="2048">2048 × 2048</option>
-            <option value="4096">4096 × 4096</option>
-            <option value="8192">8192 × 8192</option>
-            <option value="16384">16384 × 16384</option>
-            <option value="24576">24576 × 24576</option>
-            <option value="32768">32768 × 32768</option>
-            <option value="40960">40960 × 40960</option>
-            <option value="49152">49152 × 49152</option>
-            <option value="57344">57344 × 57344</option>
-            <option value="65536">65536 × 65536</option>
-            <option value="73728">73728 × 73728</option>
-            <option value="81920">81920 × 81920</option>
-            <option value="lossless">无损（贴图最高清晰）</option>
-          </select>
-        </div>
-        <label class="check">
-          <input type="checkbox" id="transparent" checked />
-          <span>导出透明背景</span>
-        </label>
-        <p class="muted small">网格仅用于预览，导出时自动透明。</p>
-        <p class="muted small">PNG 支持 512～81920 及「无损」（按当前材质包贴图分辨率自动计算最高清晰尺寸）；GIF 围绕模型中心轴匀速旋转一周，缩放固定，50 帧/秒、共 480 帧，时长 9.6 秒，最高支持 4096 × 4096，背景沿用以上设置。</p>
-        <p class="muted small">PNG / GIF 在后台导出，可继续预览和选点；退出软件会停止未完成的任务。透明 GIF 使用透明抖动保留半透明细节；选择颜色或图片背景可获得平滑的淡化效果。</p>
-        <div class="field">
-          <label for="bg">背景色</label>
-          <input type="color" id="bg" value="#ffffff" />
-        </div>
-        <div class="sheet-panel-config">
-          <span class="sheet-panel-title">展示图双视角与保存位置</span>
-          <div class="field"><label for="sheetView1">主视角 (左)</label><select id="sheetView1"></select></div>
-          <div class="field"><label for="sheetView2">副视角 (右)</label><select id="sheetView2"></select></div>
+        </section>
+        <section class="group">
+          <h2>视角</h2>
           <div class="field">
-            <label for="sheetOutputDir">默认位置</label>
-            <div class="sheet-dir-row">
-              <input id="sheetOutputDir" type="text" readonly value="与投影同目录" title="开启导出模式后自动保存 PNG 的文件夹位置" />
-              <button id="btnSheetDirBrowse" type="button">选择…</button>
-              <button id="btnSheetDirReset" type="button" title="恢复为保存到原投影所在目录">默认</button>
+            <label for="rotation">水平旋转 <span id="rotationVal" class="val">45°</span></label>
+            <input type="range" id="rotation" min="0" max="360" step="1" value="45" />
+          </div>
+          <div class="field">
+            <label for="slant">俯仰角 <span id="slantVal" class="val">30°</span></label>
+            <input type="range" id="slant" min="-90" max="90" step="1" value="30" />
+          </div>
+          <div class="field">
+            <label for="zoom">缩放 <span id="zoomVal" class="val">1.00×</span></label>
+            <input type="range" id="zoom" min="0.05" max="20" step="0.05" value="1" />
+          </div>
+          <label class="check"><input id="showCoordinates" type="checkbox" />漫游坐标</label>
+          <p id="flyHint" class="muted small hidden"></p>
+          <p id="flyMouseHint" class="muted small hidden"></p>
+        </section>
+        <section class="group">
+          <h2>场景</h2>
+          <div class="lighting-controls"><label class="check"><input id="lightingEnabled" type="checkbox" checked />光照</label>
+          <label class="check"><input id="realLighting" type="checkbox" checked />平滑</label></div>
+
+          <div class="field">
+            <label for="bgMode">背景</label>
+            <select id="bgMode">
+              <option value="studio" selected>工作台（导出透明）</option>
+              <option value="checker">网格背景（导出透明）</option>
+              <option value="sky">游戏天空色</option>
+              <option value="white">白色</option>
+              <option value="dark">深灰</option>
+              <option value="color">自选背景色</option>
+              <option value="image" disabled>自定义图片</option>
+            </select>
+          </div>
+          <div class="background-tools">
+            <button id="btnImportBackground" title="PNG / JPG，最大 10 MB">导入背景</button>
+            <input type="color" id="bg" aria-label="背景色" title="背景色" value="#ffffff" />
+          </div>
+        </section>
+      </div>
+      <div data-panel="cut" hidden>
+          <section class="group">
+          <h2>选区与剖切</h2>
+          <label class="check"><input id="selectionRenderEnabled" type="checkbox" disabled />淡化范围外方块</label>
+          <label class="check"><input id="selectionEnabled" type="checkbox" disabled />选点工具</label>
+          <div class="field"><label for="selectionMode">显示范围</label><select id="selectionMode" disabled><option value="region">圈选区域</option><option value="layer">逐层查看</option></select></div>
+          <div id="selectionCornerControls" class="field"><label for="selectionActiveCorner">移动角点</label><select id="selectionActiveCorner" disabled><option value="0">角点 1</option><option value="1">角点 2</option></select></div>
+          <div id="selectionLayerControls" class="hidden"><label for="selectionLayer">高度 Y</label><div class="distance-controls"><input id="selectionSlider" type="range" min="0" max="1" value="0" /><input id="selectionLayer" type="number" step="1" value="0" aria-label="查看层高度" /></div></div>
+          <p id="selectionInfo" class="muted small" aria-live="polite"></p>
+          <p id="selectionMeshInfo" class="muted small" aria-live="polite"></p>
+          <p id="selectionHelp" class="muted small"></p>
+          <button id="selectionReset" type="button">清除角点</button>
+        </section>
+      </div>
+      <div data-panel="search" hidden>
+          <section class="group" id="blockSearchPanel"><h2>搜索方块</h2>
+          <input id="blockSearchQuery" type="search" maxlength="128" placeholder="中文名称或方块 ID" aria-label="搜索投影中的方块" />
+          <div class="block-search-actions"><button id="blockSearchRun">搜索</button><button id="blockSearchClear">清除</button></div>
+          <label class="check"><input id="blockSearchDim" type="checkbox" checked />淡化未匹配方块</label>
+          <p id="blockSearchStatus" class="muted small" aria-live="polite">打开投影后搜索。</p>
+          <div class="block-search-actions"><button id="blockSearchLocate" disabled>定位当前</button><button id="blockSearchPrev" disabled>上一个</button><button id="blockSearchNext" disabled>下一个</button></div>
+        </section>
+      </div>
+      <div data-panel="assets" hidden>
+          <section class="group">
+          <h2>资源管理</h2>
+          <div id="mcLinkSidebarBar" class="mc-link-sidebar">
+            <div class="mc-link-sidebar-top">
+              <span class="mc-link-badge" id="mcLinkSidebarBadge">未选择游戏实例</span>
+              <button id="btnSidebarMcLink" type="button" class="mc-link-sidebar-btn">游戏实例…</button>
+            </div>
+            <p class="muted small" id="mcLinkSidebarDetail">选择实例以加载模型和贴图。</p>
+          </div>
+          <p class="muted small">材质包按优先级从低到高排列</p>
+          <ul id="packList" class="packlist"></ul>
+        </section>
+        <section class="group">
+          <h2>玩家头颅</h2>
+          <label class="check"><input id="skinOnline" type="checkbox" checked />允许联网获取皮肤</label>
+          <p class="muted small" id="skinInfo">优先使用本地缓存，获取失败时显示 Steve。</p>
+          <input class="skinplayer" id="skinPlayer" type="text" placeholder="玩家名或 UUID" aria-label="导入皮肤对应的玩家名或 UUID" />
+          <button id="skinImport">导入皮肤 PNG…</button>
+        </section>
+      </div>
+      <div data-panel="performance" hidden>
+          <section class="group">
+          <h2>预览渲染</h2>
+          <div class="field">
+            <label for="previewBackend">渲染方式</label>
+            <select id="previewBackend">
+              <option value="gpu" selected>GPU 实时 3D</option>
+              <option value="cpu">CPU 软件渲染</option>
+            </select>
+          </div>
+          <p class="muted small" id="previewBackendInfo">GPU 支持实时旋转、缩放和漫游。</p>
+          <div class="field"><label for="projectionMode">模型加载</label><select id="projectionMode"><option value="auto">自动选择</option><option value="full">完整加载</option><option value="streaming">分块加载</option></select></div>
+          <input id="largeProjection" type="checkbox" hidden />
+          <p id="projectionModeInfo" class="muted small">根据方块数量与空间范围自动选择，小投影完整加载，大投影先看总览。</p>
+          <label class="check"><input id="lodPreview" type="checkbox" checked />自动细节 (LOD)</label>
+          <p class="muted small" id="streamInfo"></p>
+          <p class="muted small" id="pageReadInfo"></p>
+          <div class="field">
+            <label for="preloadMode">细节加载</label>
+            <select id="preloadMode">
+              <option value="distance">当前视距预渲染</option>
+              <option value="full">完整投影预渲染</option>
+              <option value="streaming" selected>边加载边渲染</option>
+            </select>
+          </div>
+          <button id="btnPreload" type="button" disabled>开始预渲染</button>
+          <p class="muted small" id="preloadInfo">随视角按需加载，缓存中的细节可重复使用。</p>
+          <div class="field">
+            <label for="geometryBudget">几何缓存 (MB)</label>
+            <input id="geometryBudget" type="number" min="32" max="16384" step="1" value="256" />
+          </div>
+          <div class="field">
+            <label for="viewDistance">漫游视距 <span id="viewDistanceVal" class="val">6 区块</span></label>
+            <div class="distance-controls">
+              <input id="viewDistance" type="range" min="1" max="128" step="1" value="6" />
+              <input id="viewDistanceNumber" type="number" min="1" max="128" step="1" value="6" aria-label="漫游视距（区块）" />
             </div>
           </div>
-          <label class="check small"><input id="sheetCopyClipboard" type="checkbox" checked />自动复制到剪贴板</label>
-          <button id="btnOpenSheetStudio" type="button" class="sheet-studio-launch-btn">导出样式与可视化排版…</button>
-        </div>
-      </section>
-
-      <div class="actions">
-        <button id="btnRender" class="primary" disabled>重新渲染</button>
-        <button id="btnExport" disabled>导出 PNG…</button>
-        <button id="btnExportGif" disabled>导出 360° 旋转 GIF…</button>
-        <button id="btnExportSheet" disabled>导出双视角展示图…</button>
+        </section>
+        <section class="group">
+          <h2>磁盘场景缓存</h2>
+          <div class="field"><label for="sceneCacheLimit">限额 (MB)</label><input id="sceneCacheLimit" type="number" min="0" max="131072" step="256" value="4096" /></div>
+          <label class="check"><input id="clearCacheOnExit" type="checkbox" checked />退出时清理缓存</label>
+          <button id="sceneCacheClear">清理未使用缓存</button><p id="sceneCacheInfo" class="muted small"></p>
+        </section>
       </div>
-
-      <p id="hint" class="muted small">先打开一个 .litematic 文件。</p>
+      <div data-panel="output" hidden>
+          <section class="group">
+          <h2>渲染输出</h2>
+          <div class="field">
+            <label for="exportMode">导出引擎</label>
+            <select id="exportMode">
+              <option value="gpu" selected>GPU 极速</option>
+              <option value="cpu">CPU 精确</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="size">分辨率</label>
+            <select id="size">
+              <option value="512">512 × 512</option>
+              <option value="1024" selected>1024 × 1024</option>
+              <option value="2048">2048 × 2048</option>
+              <option value="4096">4096 × 4096</option>
+              <option value="8192">8192 × 8192</option>
+              <option value="16384">16384 × 16384</option>
+              <option value="24576">24576 × 24576</option>
+              <option value="32768">32768 × 32768</option>
+              <option value="40960">40960 × 40960</option>
+              <option value="49152">49152 × 49152</option>
+              <option value="57344">57344 × 57344</option>
+              <option value="65536">65536 × 65536</option>
+              <option value="73728">73728 × 73728</option>
+              <option value="81920">81920 × 81920</option>
+              <option value="lossless">无损（贴图最高清晰）</option>
+            </select>
+          </div>
+          <label class="check">
+            <input type="checkbox" id="transparent" checked />
+            <span>导出透明背景</span>
+          </label>
+          <div class="button-row">
+            <button id="btnExport" class="primary" disabled>导出 PNG</button>
+            <button id="btnExportGif" title="360° 旋转，最高 4096 像素" disabled>导出 GIF</button>
+          </div>
+        </section>
+        <section class="group">
+          <h2>展示图</h2>
+          <button id="btnSheetMode" aria-pressed="false" title="打开投影时直接生成展示图并保存">自动出图</button>
+          <p class="small muted">开启后，打开文件时直接保存展示图。</p>
+          <div class="sheet-panel-config">
+            <div class="field"><label for="sheetView1">主视角 (左)</label><select id="sheetView1"></select></div>
+            <div class="field"><label for="sheetView2">副视角 (右)</label><select id="sheetView2"></select></div>
+            <div class="field">
+              <label for="sheetOutputDir">默认位置</label>
+              <div class="sheet-dir-row">
+                <input id="sheetOutputDir" type="text" readonly value="与投影同目录" title="开启自动出图后自动保存 PNG 的文件夹位置" />
+                <button id="btnSheetDirBrowse" type="button">选择…</button>
+                <button id="btnSheetDirReset" type="button" title="恢复为保存到原投影所在目录">默认</button>
+              </div>
+            </div>
+            <label class="check small"><input id="sheetCopyClipboard" type="checkbox" checked />自动复制到剪贴板</label>
+            <button id="btnOpenSheetStudio" type="button">编辑排版…</button>
+          </div>
+          <button id="btnExportSheet" class="primary" disabled>导出展示图</button>
+        </section>
+      </div>
+        <section id="blockInspector" class="block-inspector hidden" aria-label="方块或实体状态与容器内容">
+          <div class="inspector-header"><h2 id="inspectName"></h2><button id="inspectClose" aria-label="关闭状态面板" title="关闭">×</button></div>
+          <p id="inspectId" class="muted small"></p>
+          <p id="inspectPosition" class="small"></p>
+          <h3 id="inspectStateTitle">方块状态</h3><dl id="inspectProperties"></dl>
+          <div id="inspectInventory" class="hidden"><h3>容器内容</h3><p id="inspectInventoryStatus" class="muted small"></p><div id="inspectItems"></div></div>
+          <details id="inspectItemDetails" class="hidden"><summary id="inspectItemName">物品详情</summary><pre id="inspectItemData"></pre></details>
+          <details id="inspectDataDetails" class="hidden"><summary>更多保存的数据</summary><pre id="inspectData"></pre></details>
+        </section>
     </aside>
-    <button id="btnToggleSidebar" class="sidebar-toggle" aria-controls="sidebar" aria-expanded="true"
-            aria-label="收起左侧操作面板" title="收起左侧操作面板">‹</button>
     </div>
-
     <main class="stage">
-      <div class="toolbar">
-        <span class="spacer"></span>
-        <button id="btnStopRender" class="toolbar-button stop-render" title="强制停止当前预览；拖入新投影时会自动停止当前任务" disabled><span aria-hidden="true">■</span> 停止渲染</button>
-        <label class="check small" title="GPU 极速利用当前三维预览直接出图，支持 PNG 与 360° GIF；CPU 精确用于无损自适应导出、大投影分块导出或 CPU 预览">
-          导出
-          <select id="exportMode">
-            <option value="gpu" selected>GPU 极速</option>
-            <option value="cpu">CPU 精确</option>
-          </select>
-        </label>
-        <button id="btnSheetMode" class="toolbar-button sheet-mode-btn" type="button" aria-pressed="false" title="开启纯粹导出模式：拖入或打开投影直接生成双视角展示图（含信息卡片与剪贴板复制），不渲染交互界面">导出模式</button>
-        <label class="check small">
-          背景
-          <select id="bgMode">
-            <option value="checker" selected>网格背景（导出透明）</option>
-            <option value="sky">游戏天空色</option>
-            <option value="white">白色</option>
-            <option value="dark">深灰</option>
-            <option value="color">自选背景色</option>
-            <option value="image" disabled>自定义图片</option>
-          </select>
-        </label>
-        <button id="btnImportBackground" class="toolbar-button" title="PNG / JPG，10 MB 以内">导入背景…</button>
-        <button id="btnToggleConsole" class="toolbar-button" aria-expanded="true" aria-controls="debugConsole">隐藏调试信息</button>
-        <button id="btnFullscreen" class="toolbar-button" title="F11 切换全屏，Esc 退出">全屏 (F11)</button>
-      </div>
-      <div id="viewport" class="viewport checker" tabindex="-1">
+      <div id="viewport" class="viewport studio" tabindex="-1">
+        <canvas id="axisWidget" width="160" height="160" aria-label="坐标轴"></canvas>
         <canvas id="gl" class="glcanvas"></canvas>
         <div class="viewport-hud-stack">
-          <div id="viewportHud" class="viewport-hud">
+          <div id="viewportHud" class="viewport-hud hidden">
             <div id="hudRenderer" class="hud-renderer">Renderer: WebGL2 / Isometric Voxel</div>
             <div id="hudCamera" class="hud-camera">Yaw: 45° | Pitch: 30° | Zoom: 1.00×</div>
             <div id="stats" class="hud-stats">—</div>
@@ -336,10 +330,14 @@
         </div>
         <img id="crosshair" src="crosshair.png" class="crosshair hidden" alt="" aria-hidden="true" draggable="false" />
         <img id="preview" alt="渲染预览" class="hidden" />
-        <div id="placeholder" class="placeholder">还没有渲染结果</div>
+        <div id="placeholder" class="placeholder">打开或拖入投影文件</div>
+        <div id="startActions">
+          <span>.litematic &nbsp; .schem &nbsp; .nbt</span>
+          <button id="startOpen" class="primary">打开文件</button>
+        </div>
         <section id="sheetResultPanel" class="sheet-result-panel hidden" aria-label="双视角展示图导出结果">
           <div class="sheet-result-header">
-            <span id="sheetResultBadge" class="sheet-result-badge">导出模式已开启</span>
+            <span id="sheetResultBadge" class="sheet-result-badge">自动出图已开启</span>
             <span id="sheetResultMeta" class="sheet-result-meta">拖入或打开投影文件，将直接输出双视角展示图 PNG。</span>
           </div>
           <div id="sheetResultStage" class="sheet-result-stage hidden" title="滚轮缩放，按住拖动平移，双击恢复适应窗口">
@@ -355,7 +353,6 @@
             <button id="btnSheetReveal" type="button" class="hidden">打开文件位置</button>
             <button id="btnSheetSaveAs" type="button" class="hidden">另存为…</button>
             <button id="btnSheetRegen" type="button" class="primary hidden">按当前视角重导</button>
-            <button id="btnSheetExit" type="button">切换为交互预览</button>
           </div>
         </section>
         <section id="projectionFlyHotbar" class="projection-fly-hotbar hidden" aria-label="漫游物品栏">
@@ -363,34 +360,25 @@
           <div id="projectionFlySlots" class="projection-fly-slots" role="group" aria-label="背包第一栏 9 格"></div>
           <button id="projectionFlyDebug" class="projection-fly-slot projection-fly-debug" type="button" aria-label="调试棒" aria-pressed="false"><img src="debug-stick.png" alt="" draggable="false" /><span class="projection-fly-key"></span></button>
         </section>
-        <section id="blockInspector" class="block-inspector hidden" aria-label="方块或实体状态与容器内容">
-          <div class="inspector-header"><h2 id="inspectName"></h2><button id="inspectClose" aria-label="关闭状态面板" title="关闭">×</button></div>
-          <p id="inspectId" class="muted small"></p>
-          <p id="inspectPosition" class="small"></p>
-          <h3 id="inspectStateTitle">方块状态</h3><dl id="inspectProperties"></dl>
-          <div id="inspectInventory" class="hidden"><h3>容器内容</h3><p id="inspectInventoryStatus" class="muted small"></p><div id="inspectItems"></div></div>
-          <details id="inspectItemDetails" class="hidden"><summary id="inspectItemName">物品详情</summary><pre id="inspectItemData"></pre></details>
-          <details id="inspectDataDetails" class="hidden"><summary>更多保存的数据</summary><pre id="inspectData"></pre></details>
-        </section>
         <div id="busy" class="busy hidden"><div class="spinner"></div><span id="busyText">渲染中…</span></div>
       </div>
-      <section id="projectionTools" class="board-tools projection-tools hidden" aria-label="更改投影工具箱">
+      <section id="projectionTools" class="board-tools projection-tools hidden" aria-label="投影编辑工具箱">
         <button id="projectionToolsHandle" class="board-tools-handle" type="button" aria-label="展开方块工具栏" aria-expanded="false" aria-controls="projectionPalette"></button>
-        <div class="board-tools-top"><strong>更改投影</strong><span id="projectionSelected">石头</span><button id="projectionPlace" aria-pressed="true">方块</button><button id="projectionDebug" aria-pressed="false"><img src="debug-stick.png" alt="" />调试棒</button><button id="projectionUndo" disabled>撤销</button><button id="projectionRedo" disabled>重做</button><button id="projectionExport">导出投影…</button><button id="projectionClose">退出更改 (G)</button><input id="projectionSearch" type="search" placeholder="搜索方块名称 / ID" aria-label="搜索编辑方块" /></div>
-        <p class="projection-help">方块：左键删除、中键吸取；右键容器打开，Shift＋右键在其表面放置，侧接同类单箱可合并。方块随观察朝向放置，铁轨用调试棒调整。按住 Alt 拖动旋转，V 漫游，Esc 释放鼠标以操作工具箱。</p>
+        <div class="board-tools-top"><strong>投影编辑</strong><span id="projectionSelected">石头</span><button id="projectionPlace" aria-pressed="true">方块</button><button id="projectionDebug" aria-pressed="false"><img src="debug-stick.png" alt="" />调试棒</button><button id="projectionUndo" disabled>撤销</button><button id="projectionRedo" disabled>重做</button><button id="projectionExport">导出投影…</button><button id="projectionClose">退出编辑</button><input id="projectionSearch" type="search" placeholder="搜索方块名称 / ID" aria-label="搜索编辑方块" /></div>
+        <p class="projection-help">左键删除，右键放置，中键吸取</p>
         <div class="projection-inventory-layout">
-          <div class="projection-catalog"><nav id="projectionTabs" class="board-tabs" aria-label="编辑方块分类"></nav><div id="projectionPalette" class="board-palette" aria-label="更改投影方块工具栏"></div></div>
+          <div class="projection-catalog"><nav id="projectionTabs" class="board-tabs" aria-label="编辑方块分类"></nav><div id="projectionPalette" class="board-palette" aria-label="投影编辑方块工具栏"></div></div>
           <aside class="projection-backpack" aria-label="36 格背包">
             <div class="projection-backpack-title"><strong>背包</strong><span>36 格</span></div>
             <div id="projectionHotbar" class="projection-hotbar" aria-label="背包第一栏 / 快捷栏 9 格"></div>
             <div id="projectionInventory" class="projection-inventory" aria-label="其余背包 27 格"></div>
-            <p id="inventoryHint" class="projection-inventory-hint">拖入方块 · 拖动整理 · 右键移除</p>
+            <p id="inventoryHint" class="projection-inventory-hint">拖动整理，右键移除</p>
           </aside>
         </div>
-        <div id="projectionStatus" class="board-status" role="status">选择方块后在三维视图中操作，状态用调试棒修改。原文件保持原样，导出作者 LiteKinda。</div>
+        <div id="projectionStatus" class="board-status" role="status">选择方块开始编辑</div>
       </section>
       <section id="exportTasks" class="export-tasks hidden" aria-label="后台导出任务"></section>
-      <section id="debugConsole" class="console" aria-label="日志与指令">
+      <section id="debugConsole" class="console hidden" aria-label="日志与指令">
         <div id="log" class="log" role="log" aria-label="运行日志"></div>
         <form id="commandBar" class="command-bar" aria-label="输入指令">
           <label for="commandInput" class="command-prompt" title="输入指令">&gt;</label>
@@ -401,6 +389,16 @@
       </section>
     </main>
   </div>
+  <footer class="status-bar">
+    <div class="brand"><span class="dot"></span><span id="engineStatus" role="status">正在启动引擎…</span></div>
+    <button id="errorNotice" class="hidden" role="alert"></button>
+    <span class="spacer"></span>
+    <span id="statusModel"></span>
+    <button id="btnRender" title="保留当前视角重新渲染" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>重新渲染</button>
+    <button id="btnStopRender" title="停止当前预览" disabled><span aria-hidden="true">■</span> 停止渲染</button>
+    <button id="toggleStats" aria-pressed="false" title="显示渲染统计">GPU</button>
+    <button id="btnToggleConsole" aria-expanded="false" aria-controls="debugConsole">控制台</button>
+  </footer>
   <dialog id="materialDialog" class="material-dialog" aria-labelledby="materialTitle">
     <div class="material-header"><h2 id="materialTitle">投影材料清单</h2><button id="materialClose" aria-label="关闭材料清单">×</button></div>
     <p id="materialSummary" class="muted small"></p>
@@ -413,17 +411,17 @@
   </dialog>
   <dialog id="welcomeDialog" class="welcome-dialog" aria-labelledby="welcomeTitle" tabindex="-1">
     <div class="ore-dialog-header">
-      <span>投影预览 · 欢迎</span>
+      <span>关于投影渲染</span>
     </div>
     <div class="welcome-body">
-      <img class="welcome-icon" src="../icon.png" alt="投影预览图标" />
-      <h2 id="welcomeTitle">欢迎使用投影预览</h2>
+      <img class="welcome-icon" src="../icon.png" alt="投影渲染图标" />
+      <h2 id="welcomeTitle">投影渲染</h2>
       <p>作者 LiteKinda</p>
-      <p>喜欢的话支持一下作者吧</p>
-      <p class="welcome-link-row"><a id="authorLink" href="https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&amp;vd_source=d1e157c09b3321a7ecaf103abcde1586">网页链接</a></p>
+      <p id="appVersionBadge"></p>
+      <p>Minecraft 结构预览与编辑</p>
+      <p class="welcome-link-row"><a id="authorLink" href="https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&amp;vd_source=d1e157c09b3321a7ecaf103abcde1586">作者主页</a></p>
       <div class="welcome-actions">
-        <button id="welcomeClose" type="button">关闭</button>
-        <button id="welcomeNever" type="button" class="primary">后续不再显示</button>
+        <button id="welcomeClose" autofocus type="button" class="primary">关闭</button>
       </div>
       <p id="welcomeError" class="welcome-error hidden" role="alert"></p>
     </div>
@@ -431,16 +429,16 @@
 
   <dialog id="mcLinkDialog" class="shortcut-dialog mc-link-dialog" aria-labelledby="mcLinkTitle" tabindex="-1">
     <div class="dialog-title ore-modal-bar">
-      <h2 id="mcLinkTitle">Minecraft 本地资源与版本联动</h2>
-      <button id="mcLinkClose" type="button" aria-label="关闭 MC 联动面板">×</button>
+      <h2 id="mcLinkTitle">Minecraft Java 游戏实例</h2>
+      <button id="mcLinkClose" type="button" aria-label="关闭游戏实例">×</button>
     </div>
     <div class="mc-link-toolbar">
-      <input id="mcLinkPathInput" type="text" readonly value="尚未选择 Minecraft 版本文件夹" aria-label="已关联的 Minecraft 版本文件夹路径" />
-      <button id="mcLinkChooseBtn" type="button" class="primary">选择版本目录…</button>
+      <input id="mcLinkPathInput" type="text" readonly value="尚未选择游戏实例" aria-label="游戏实例目录" />
+      <button id="mcLinkChooseBtn" type="button" class="primary">选择游戏实例…</button>
       <button id="mcLinkRefreshBtn" type="button" disabled>刷新</button>
       <button id="mcLinkUnlinkBtn" type="button" disabled>取消联动</button>
     </div>
-    <p id="mcLinkHint" class="muted small">支持选择任意版本的隔离目录或 .minecraft 目录（如 <code>1.21.11-Fabric 0.18.4</code>），目录内必须包含 <code>resourcepacks</code> 文件夹；若安装了投影 Mod 或存在 <code>schematics</code> 文件夹，也会一并识别。</p>
+    <p id="mcLinkHint" class="muted small">请选择已安装的版本目录，例如 <code>.minecraft\versions\1.21.11</code>。预览会从该实例的客户端 JAR 加载方块模型和贴图。只安装了一个版本时，也可直接选择 <code>.minecraft</code>。</p>
     <div id="mcLinkSummaryGrid" class="mc-link-summary hidden">
       <div class="mc-stat-box"><span>游戏版本</span><strong id="mcStatVersion">—</strong></div>
       <div class="mc-stat-box"><span>加载器</span><strong id="mcStatLoader">—</strong></div>
@@ -454,9 +452,6 @@
     <div id="mcPanelPacks" class="mc-link-panel hidden">
       <div class="mc-panel-actions">
         <button id="mcSyncEnabledPacksBtn" type="button" class="primary">一键同步 MC 已启用材质包</button>
-        <label class="check small" title="勾选后优先采用所选版本客户端 JAR 的原版方块贴图与模型（26.3 独占方块与中文翻译仍保留内置兜底）">
-          <input id="mcUseJarAssets" type="checkbox" />使用该版本客户端 JAR 原版贴图/模型
-        </label>
       </div>
       <div id="mcPackRows" class="mc-link-list"></div>
     </div>
@@ -496,16 +491,17 @@
     </div>
     <div class="help-content">
       <section class="help-section">
-        <h3>1. Minecraft 本地资源联动（MC联动）</h3>
-        <p>点击顶部栏目 <strong>MC联动</strong> 或「文件 → 关联 MC 版本文件夹…」，可导入任意 Minecraft 版本隔离目录（例如 <code>.minecraft\versions\1.21.11-Fabric 0.18.4</code>）或 <code>.minecraft</code> 根目录。</p>
+        <h3>1. Minecraft 本地资源联动（游戏实例）</h3>
+        <p>首次预览前，请在 <strong>游戏实例</strong> 或「文件 → 选择游戏实例…」中选择已安装的 Minecraft Java 版本目录，例如 <code>.minecraft\versions\1.21.11</code>。程序会记住该目录，下次启动时自动加载。</p>
         <ul>
-          <li><strong>目录校验</strong>：所选目录必须包含 <code>resourcepacks</code> 文件夹；软件会自动读取版本 JSON、客户端 JAR（获取精确版本与方块目录）、<code>options.txt</code>（识别游戏内已启用材质包及优先级）、<code>mods</code>（检测 Litematica）以及 <code>schematics</code> 文件夹。</li>
+          <li>客户端 JAR 提供方块状态、模型和贴图。若找不到客户端，请先在启动器中安装并运行所选版本。安装多个版本时，请进入 <code>versions</code> 选择具体版本。</li>
+          <li>点「刷新」重新读取客户端资源、<code>options.txt</code>、<code>resourcepacks</code> 和 <code>schematics</code>。取消联动后，选择新的实例即可继续预览当前投影。</li>
           <li><strong>材质包与投影同步</strong>：支持在联动面板中一键同步 MC 已启用的 <code>.zip</code> / 文件夹材质包（注：<code>.7z</code> / <code>.rar</code> 需先解压为文件夹或转为 <code>.zip</code>），也可以直接浏览并一键渲染 <code>schematics</code> 文件夹中的 <code>.litematic / .nbt / .schem</code> 文件。</li>
         </ul>
       </section>
       <section class="help-section">
         <h3>2. 高低版本差异检测与映射选择</h3>
-        <p>渲染投影时，软件会自动比对投影的 <code>MinecraftDataVersion</code>、方块调色板与当前目标版本（未联动时为内置 <code>26.3</code>，联动后为所选 MC 版本）。当存在跨版本差异方块时，会弹出映射提示界面：</p>
+        <p>预览时，软件会将投影的 <code>MinecraftDataVersion</code> 和方块调色板与所选实例的版本进行比对，发现差异时弹出映射提示。</p>
         <ul>
           <li><strong>常见跨版本差异示例</strong>：
             <br />• <strong>铁链</strong>：<code>1.21.9</code> 之前为 <code>minecraft:chain</code>，<code>1.21.9+</code> 更名为 <code>minecraft:iron_chain</code>；
@@ -518,7 +514,7 @@
             <br />• <strong>更改映射（推荐）</strong>：将方块 ID 与属性转换为目标版本标准形式，材料清单、方块检查与三维模型均按目标版本展示；
             <br />• <strong>按旧版保留</strong>：保留投影原始方块 ID（如 <code>minecraft:chain</code>、<code>minecraft:grass</code>）；若导入了对应旧版材质包则优先使用旧版材质，否则借用兼容模型渲染，材料清单与状态检查仍保留原旧版 ID。
           </li>
-          <li>若勾选「记住本次选择」，后续渲染将自动应用该策略；任何时候均可通过顶部 <strong>文件 → 跨版本方块映射…</strong> 或左侧投影信息栏的「映射设置…」重新修改或调出。</li>
+          <li>若勾选「记住本次选择」，后续渲染将自动应用该策略；任何时候均可通过顶部 <strong>文件 → 跨版本方块映射…</strong> 或属性面板的「映射设置…」重新修改或调出。</li>
         </ul>
       </section>
       <section class="help-section">
@@ -526,7 +522,7 @@
         <ul>
           <li><strong>视角与漫游</strong>：预览区左/右键拖动旋转，滚轮缩放；按 <code>V</code> 进入第一人称飞行漫游，<code>WASD</code> + <code>空格</code> / <code>Shift</code> 移动，左键拾取方块状态与箱子/漏斗库存。</li>
           <li><strong>选区与指令</strong>：按 <code>B</code> 启用选区/逐层查看；按 <code>/</code> 输入全局指令（如 <code>/view</code>、<code>/search</code>、<code>/export</code>）或 <code>//</code> 选区编辑指令（如 <code>//set</code>、<code>//replace</code>）。</li>
-          <li><strong>导出模式与可视化排版</strong>：工具栏开启「导出模式」可生成展示图 PNG 并自动复制剪贴板；点击顶部 <strong>设置 → 导出模式设置…</strong> 可直接预览并拖动调整图标、标题、全部投影保存信息、自定义插图、背景色与双视角角度；按 <code>G</code> 打开「更改投影」36 格背包与调试棒进行三维修改；点击顶部「二维搭建」进入平面红石微时序沙盒。</li>
+          <li><strong>自动出图与可视化排版</strong>：在导出面板开启「自动出图」可生成展示图 PNG 并自动复制剪贴板；点击顶部 <strong>设置 → 展示图设置…</strong> 可直接预览并拖动调整图标、标题、全部投影保存信息、自定义插图、背景色与双视角角度；按 <code>G</code> 打开「投影编辑」36 格背包与调试棒进行三维修改；点击顶部「二维搭建」进入平面红石微时序沙盒。</li>
         </ul>
       </section>
     </div>
@@ -535,7 +531,7 @@
     <div class="studio-topbar">
       <div class="studio-title-group">
         <button id="studioClose" type="button" class="studio-back-btn" aria-label="返回主界面">← 返回</button>
-        <h2 id="sheetStudioTitle">导出模式设置 · 可视化排版编辑器</h2>
+        <h2 id="sheetStudioTitle">展示图设置 可视化排版编辑器</h2>
         <span id="studioDimsBadge" class="mc-pill">实时预览</span>
       </div>
       <div class="studio-topbar-actions">
@@ -832,8 +828,8 @@
       </div>
     </div>
   </dialog>
-  <dialog id="shortcutDialog" class="shortcut-dialog"><div class="dialog-title"><h2>自定义按键</h2><button id="closeShortcuts" type="button">关闭</button></div><p class="muted small">点击右侧绑定，再按新键或滚动滚轮。左右 Shift、Ctrl、Alt 视为同一键；鼠标键也可绑定。</p><div id="shortcutRows"></div><p id="shortcutFeedback" class="muted small" aria-live="polite"></p><button id="cancelBinding" class="hidden" type="button">取消本次绑定</button><button id="resetShortcuts" type="button">恢复默认按键</button><p class="muted small">视角：拖动鼠标旋转，滚轮缩放；更改投影中滚轮切换快捷栏物品，Alt＋滚轮缩放。漫游：移动鼠标转向。微调：按住设置的修饰键并滚动滚轮。</p></dialog>
-  <dialog id="commandsDialog" class="shortcut-dialog"><div class="dialog-title"><h2>支持的指令</h2><button id="closeCommands" type="button">关闭</button></div><p class="muted small">分为一级全局指令（/ 开头）与二级选区/编辑指令（// 开头）。支持 ↑/↓ 历史记录与 Tab 自动补全；省略坐标时选取准星所指方块或当前视角位置。</p><div id="commandRows"></div><button id="commandsInput" type="button">打开指令输入</button></dialog>
+  <dialog id="shortcutDialog" class="shortcut-dialog"><div class="dialog-title"><h2>自定义按键</h2><button id="closeShortcuts" type="button">关闭</button></div><p class="muted small">点击按键后，按下新键或滚动滚轮。</p><div id="shortcutRows"></div><p id="shortcutFeedback" class="muted small" aria-live="polite"></p><button id="cancelBinding" class="hidden" type="button">取消本次绑定</button><button id="resetShortcuts" type="button">恢复默认按键</button></dialog>
+  <dialog id="commandsDialog" class="shortcut-dialog"><div class="dialog-title"><h2>支持的指令</h2><button id="closeCommands" type="button">关闭</button></div><p class="muted small">/ 全局指令，// 选区指令。↑↓ 历史，Tab 补全。</p><div id="commandRows"></div><button id="commandsInput" type="button">打开指令输入</button></dialog>
   <dialog id="updateDialog" class="shortcut-dialog update-dialog" aria-labelledby="updateTitle">
     <div class="dialog-title">
       <h2 id="updateTitle">软件更新</h2>
@@ -858,10 +854,10 @@
   <dialog id="boardDialog" class="board-dialog" aria-label="二维方块搭建">
     <header class="board-header"><button id="boardClose">← 返回</button><h2 id="boardTitle">二维搭建</h2><span class="board-spacer"></span><button id="boardUndo">撤销</button><button id="boardRedo">重做</button><button id="boardPause" aria-pressed="true">开始运行</button><button id="boardTimingToggle" aria-expanded="false" aria-controls="boardTimingBar boardTimingPanel">显示时序</button><button id="boardHome">归位</button><button id="boardSave">保存</button><button id="boardLoad">打开</button><input id="boardFile" type="file" accept=".json" hidden /></header>
     <div id="boardTimingBar" class="board-timing-bar" hidden><span>二维 MC 时序</span><button id="boardTickStep">推进 1gt</button><button id="boardPhaseStep">下一阶段</button><button id="boardEventStep">下一事件</button><button id="boardFinishTick">完成本刻</button><button id="boardTraceExport">导出时序</button><output id="boardClock"></output></div>
-    <div class="board-stage" id="boardStage"><canvas id="boardCanvas" tabindex="0" aria-label="二维网格画布"></canvas><output id="boardDirections" class="board-directions"></output><details id="boardTimingPanel" class="board-timing-panel" hidden open><summary>微时序与待执行队列</summary><p>26.3 二维时序：元件同时运行，实体类可放置矿车、船和生物。右键打开容器或实体设置，Shift＋右键拖动方块。保留最近 2000 条记录，显示筛选后的最近 100 条。</p><details><summary>覆盖范围与二维约定</summary><p>只运算当前二维平面，面外不放置或移动方块；俯视为平面元件提供隐式地面支撑，朝上/下漏斗不作面外传输。生物和船保持静止、没有AI；矿车参与EU运动、铁轨与容器交互，压力板检测实体并保留手动输入。活塞采用原版推动反应及实体推挤。门类、陷阱箱人数信号、红石火把、树电和脚电已接入。熔炉/合成器/酿造台只保留库存。命令支持画布内setblock、fill、summon；完整命令、特殊弹射物效果、已接入二维水流、TNT 和爆炸冲量；完整燃烧、战利品与其他环境机制仍待扩展。随机刻和实验性红石不引入。</p></details><label>筛选 <input id="boardTraceFilter" placeholder="坐标 / 事件 / 元件 ID" /></label><pre id="boardTimingQueue"></pre><div id="boardTrace" class="board-trace" aria-label="微时序事件记录"></div></details></div>
+    <div class="board-stage" id="boardStage"><canvas id="boardCanvas" tabindex="0" aria-label="二维网格画布"></canvas><output id="boardDirections" class="board-directions"></output><details id="boardTimingPanel" class="board-timing-panel" hidden open><summary>微时序与待执行队列</summary><p>右键查看设置，Shift＋右键拖动。显示最近 100 条匹配记录。</p><details><summary>覆盖范围与二维约定</summary><p>只运算当前二维平面，面外不放置或移动方块；俯视为平面元件提供隐式地面支撑，朝上/下漏斗不作面外传输。生物和船保持静止、没有AI；矿车参与EU运动、铁轨与容器交互，压力板检测实体并保留手动输入。活塞采用原版推动反应及实体推挤。门类、陷阱箱人数信号、红石火把、树电和脚电已接入。熔炉/合成器/酿造台只保留库存。命令支持画布内setblock、fill、summon；完整命令、特殊弹射物效果、已接入二维水流、TNT 和爆炸冲量；完整燃烧、战利品与其他环境机制仍待扩展。随机刻和实验性红石不引入。</p></details><label>筛选 <input id="boardTraceFilter" placeholder="坐标 / 事件 / 元件 ID" /></label><pre id="boardTimingQueue"></pre><div id="boardTrace" class="board-trace" aria-label="微时序事件记录"></div></details></div>
     <section id="boardTools" class="board-tools"><button id="boardToolsHandle" class="board-tools-handle" type="button" aria-label="展开方块工具栏" aria-expanded="false" aria-controls="boardPalette"></button><div class="board-tools-top"><strong id="boardSelected">选择方块</strong><button id="boardBrush" aria-pressed="true">放置</button><button id="boardEraser" aria-pressed="false">橡皮擦</button><input id="boardSearch" type="search" placeholder="搜索方块名称 / ID" aria-label="搜索方块" /></div><div id="boardState" class="board-state"></div><nav id="boardTabs" class="board-tabs" aria-label="方块分类"></nav><div id="boardPalette" class="board-palette" aria-label="方块工具栏"></div><div id="boardStatus" class="board-status" role="status"></div></section>
   </dialog>
-  <dialog id="boardContainerDialog" class="board-container-dialog" aria-label="二维容器"><div class="dialog-title"><h2 id="boardContainerTitle">容器</h2><button id="boardContainerClose">关闭</button></div><p id="boardContainerInfo"></p><div class="board-container-layout"><section class="board-backpack"><strong id="boardContainerLabel">容器</strong><div id="boardContainerSlots" class="board-inventory-grid" aria-label="容器槽位"></div><strong>背包</strong><div id="boardPlayerSlots" class="board-inventory-grid" aria-label="玩家背包"></div><div id="boardPlayerHotbar" class="board-inventory-grid board-inventory-hotbar" aria-label="快捷栏"></div><p class="board-inventory-hint">左键拿取 / 合并 · 右键取半 / 放一个<br />Shift＋点击快捷转移 · 拖动均分 · 双击收集 · 1–9 交换快捷栏</p><button id="boardContainerTrash" class="board-inventory-trash" title="丢弃鼠标手持物品">丢弃手持物品</button><p id="boardContainerError" role="status"></p></section><section class="board-container-catalog"><label for="boardContainerSearch">方块工具栏</label><input id="boardContainerSearch" type="search" placeholder="搜索方块名称 / ID" /><div id="boardContainerPalette" class="board-container-palette" aria-label="可拖入容器的方块"></div><p>从工具栏拖入物品，或左键取一组、右键取一个。</p></section></div><div id="boardCarriedItem" class="board-carried-item" hidden></div></dialog>
+  <dialog id="boardContainerDialog" class="board-container-dialog" aria-label="二维容器"><div class="dialog-title"><h2 id="boardContainerTitle">容器</h2><button id="boardContainerClose">关闭</button></div><p id="boardContainerInfo"></p><div class="board-container-layout"><section class="board-backpack"><strong id="boardContainerLabel">容器</strong><div id="boardContainerSlots" class="board-inventory-grid" aria-label="容器槽位"></div><strong>背包</strong><div id="boardPlayerSlots" class="board-inventory-grid" aria-label="玩家背包"></div><div id="boardPlayerHotbar" class="board-inventory-grid board-inventory-hotbar" aria-label="快捷栏"></div><p class="board-inventory-hint">左键拿取 / 合并 右键取半 / 放一个<br />Shift＋点击快捷转移 拖动均分 双击收集 1–9 交换快捷栏</p><button id="boardContainerTrash" class="board-inventory-trash" title="丢弃鼠标手持物品">丢弃手持物品</button><p id="boardContainerError" role="status"></p></section><section class="board-container-catalog"><label for="boardContainerSearch">方块工具栏</label><input id="boardContainerSearch" type="search" placeholder="搜索方块名称 / ID" /><div id="boardContainerPalette" class="board-container-palette" aria-label="可拖入容器的方块"></div><p>从工具栏拖入物品，或左键取一组、右键取一个。</p></section></div><div id="boardCarriedItem" class="board-carried-item" hidden></div></dialog>
   <dialog id="boardPressureDialog" class="board-container-dialog" aria-label="模拟踩压"><div class="dialog-title"><h2>模拟踩压</h2><button id="boardPressureClose">关闭</button></div><p>提供压力板检测框内的接触数量。减少数量后，压力板会等原版计划刻复查再释放。</p><label>接触类型<select id="boardPressureKind"><option value="living">生物</option><option value="item">物品</option></select></label><label>数量<input id="boardPressureCount" type="number" min="0" max="10000" value="1" /></label><button id="boardPressureApply">应用踩压</button><p id="boardPressureInfo" role="status"></p></dialog>
   <script src="app-version.js"></script>
   <script src="../schematic-formats.js"></script>
@@ -876,6 +872,7 @@
   <script src="gpu-exporter.js"></script>
   <script src="../sheet-style.js"></script>
   <script src="sheet-exporter.js"></script>
+  <script src="workspace.js"></script>
   <script src="renderer.js"></script>
   <script src="mc-version-ui.js"></script>
   <script src="sheet-studio-ui.js"></script>

@@ -406,12 +406,21 @@ public final class SpriteAtlas {
             }
         }
 
+        // 客户端把静态方块和实体分到不同图集，预览网格将它们合批绘制。
+        if (atlasId.equals("blocks")) {
+            if (sources.isEmpty()) sources.add(Map.of("type", "minecraft:directory", "source", "block"));
+            for (String dir : List.of("boat", "chest_boat", "minecart", "snow_golem", "iron_golem", "bell",
+                    "decorated_pot", "bed", "chest", "shulker", "skeleton", "zombie", "creeper", "enderman", "piglin", "wither")) {
+                sources.add(Map.of("type", "minecraft:directory", "source", "entity/" + dir));
+            }
+            sources.add(Map.of("type", "minecraft:single", "resource", "minecraft:entity/player/wide/steve"));
+        }
         for (Object srcObj : sources) {
             Map<String, Object> src = MiniJson.asObject(srcObj);
             if (src == null) continue;
             String type = MiniJson.asString(src.get("type"), "");
             switch (type) {
-                case "minecraft:directory" -> {
+                case "directory", "minecraft:directory" -> {
                     String sourceDir = MiniJson.asString(src.get("source"), "");
                     String prefix = MiniJson.asString(src.get("prefix"), sourceDir.isEmpty() ? "" : sourceDir + "/");
                     for (String[] pair : resources.listResources("textures/" + sourceDir, ".png")) {
@@ -424,7 +433,7 @@ public final class SpriteAtlas {
                         loadSprite(resources, loaded, ns, relNoExt + ".png", spriteId);
                     }
                 }
-                case "minecraft:single" -> {
+                case "single", "minecraft:single" -> {
                     String resourceId = MiniJson.asString(src.get("resource"), "");
 
                     String ns = "minecraft";

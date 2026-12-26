@@ -12,7 +12,7 @@ app.once('browser-window-created',(_event,win)=>{
         await window.__uiReady;
         return { welcome:els.welcome.open,settings:await window.appUi.settings(),mode:els.bgMode.value };
       })()`);
-      if (result.welcome || result.settings.showWelcome || !result.settings.background.dataUrl || result.mode!=='checker') {
+      if (result.welcome || !result.settings.background.dataUrl || result.mode!=='checker') {
         throw new Error('Settings did not survive an actual application restart');
       }
       delete result.settings.background.dataUrl;

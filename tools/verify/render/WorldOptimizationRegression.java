@@ -17,7 +17,7 @@ public class WorldOptimizationRegression {
                     synchronized(getClassLoadingLock(name)){var result=findLoadedClass(name);if(result==null)result=findClass(name);if(resolve)resolveClass(result);return result;}
                 }return super.loadClass(name,resolve);
             }
-        };var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        };var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             var schematic=LitematicaSchematic.load(file);schematic.materialize(registry);
             var oldType=loader.loadClass("io.github.litematicrender.render.scene.SceneBuilder");

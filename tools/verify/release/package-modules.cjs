@@ -1,6 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const root=path.resolve(process.argv[2]||path.join(__dirname,'../../../dist/投影预览'),'webapp'),seen=new Set();
+const root=path.resolve(process.argv[2]||path.join(__dirname,'../../../dist/投影渲染'),'webapp'),seen=new Set();
+const assets = path.resolve(root, '../assets');
+assert.deepEqual(fs.readdirSync(assets), ['item-stacks.json'], 'Only the item stack table belongs in packaged assets');
+assert.deepEqual(fs.readFileSync(path.join(assets, 'item-stacks.json')), fs.readFileSync(path.join(__dirname, '../../../assets/item-stacks.json')));
 function visit(file){
  if(seen.has(file)||!file.endsWith('.js'))return;seen.add(file);
  for(const match of fs.readFileSync(file,'utf8').matchAll(/require\(['"](\.[^'"]+)['"]\)/g)){

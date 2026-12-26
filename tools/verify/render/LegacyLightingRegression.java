@@ -25,7 +25,7 @@ public final class LegacyLightingRegression {
                 }
                 return super.loadClass(name,resolve);
             }
-        };var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        };var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var shapes=new BlockShape(baker,atlas);var colors=new Colormaps();colors.load(resources);
             var legacyLight=loader.loadClass("io.github.litematicrender.render.scene.LightVolume");
             var constructor=legacyLight.getConstructor(int.class,int.class,int.class,BlockState[].class,BlockShape.class);

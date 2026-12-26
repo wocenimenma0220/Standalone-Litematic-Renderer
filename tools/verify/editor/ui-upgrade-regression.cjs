@@ -32,10 +32,12 @@ settingsModule.UiSettings = class extends OriginalSettings {
   constructor() { super(out); }
 };
 const settingsFile = path.join(out, 'settings/ui.json');
+const { linkedMcDir } = JSON.parse(fs.readFileSync(path.join(repo, 'settings/ui.json'), 'utf8'));
 fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
 fs.writeFileSync(settingsFile, JSON.stringify({
-  hideWelcome: true,
-  backgroundMode: 'checker',
+  linkedMcDir,
+  versionMappingRemember: true,
+  clearCacheOnExit: false,
   previewBackend: 'gpu',
 }));
 
@@ -71,7 +73,8 @@ app.once('browser-window-created', (_event, win) => {
 
       const uiCheck = await run(`
         await window.__uiReady;
-        await window.engine.loadResources(null);
+        await window.__resourcesReady;
+        if (!state.resourcesLoaded) throw Error('A linked Minecraft instance is required');
         await loadFile(${JSON.stringify(schematicFile)});
         if (!state.viewReady) throw Error('GPU preview not ready');
         const supportsBaseSelect = CSS.supports('appearance', 'base-select');
@@ -79,7 +82,7 @@ app.once('browser-window-created', (_event, win) => {
           const el = document.querySelector(sel);
           return { sel, appearance: getComputedStyle(el).appearance };
         });
-        const controls = ['#winMinimize', '#winMaximize', '#winClose', '#btnCheckUpdate'].map(s => !!document.querySelector(s));
+        const controls = ['#winMinimize', '#winMaximize', '#winClose', '#menuCheckUpdate'].map(s => !!document.querySelector(s));
         const upStatus = await window.updaterApi.status();
         if (upStatus.distribution !== 'portable' || upStatus.canPatch !== false) {
           throw Error('Unexpected distribution in source tree: ' + JSON.stringify(upStatus));
@@ -101,14 +104,15 @@ app.once('browser-window-created', (_event, win) => {
       await run(`document.getElementById('winMaximize').click(); await new Promise(r => setTimeout(r, 150));`);
       assert.equal(win.isMaximized(), false, '#winMaximize did not restore window');
 
-      // 2. Toolbar layout at 980x660 with #exportMode + #btnSheetMode + #bgMode + no blue focus border
+      // 2. Workspace bar, status controls and properties at the minimum size
       win.setSize(980, 660);
       await run(`await new Promise(r => setTimeout(r, 120));`);
       const toolbarLayout = await run(`
-        const ids = ['btnStopRender', 'exportMode', 'btnSheetMode', 'bgMode', 'btnImportBackground', 'btnToggleConsole', 'btnFullscreen'];
+        const ids = ['menuPreview', 'menuEditProjection', 'menuBoard', 'viewPreset', 'btnRotate90', 'btnFlipSlant', 'btnFly', 'btnOpen', 'outputPanelButton', 'btnToggleSidebar'];
         const rects = ids.map(id => {
           const el = document.getElementById(id);
           const r = el.getBoundingClientRect();
+          if (!r.width) throw Error('Workspace control hidden: ' + id);
           return { id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
         });
         for (let i = 1; i < rects.length; i++) {
@@ -118,7 +122,13 @@ app.once('browser-window-created', (_event, win) => {
         }
         const tail = rects[rects.length - 1];
         if (tail.right > window.innerWidth + 1) throw Error('Toolbar clipped: ' + tail.right + ' > ' + window.innerWidth);
+        for (const id of ['bgMode', 'btnImportBackground', 'btnStopRender', 'btnToggleConsole', 'btnFullscreen']) {
+          if (!$(id).getBoundingClientRect().width) throw Error('Control hidden: ' + id);
+        }
+        $('outputPanelButton').click();
+        if (!els.exportMode.offsetWidth || !els.sheetMode.offsetWidth) throw Error('Export controls hidden');
         els.exportMode.focus();
+        if (document.activeElement !== els.exportMode) throw Error('Export mode did not receive focus');
         const focusedStyle = getComputedStyle(els.exportMode);
         if (focusedStyle.outlineStyle !== 'none' || focusedStyle.borderColor.includes('77, 140, 224') || focusedStyle.boxShadow.includes('44, 109, 194')) {
           throw Error('Blue focus border still present on select: ' + JSON.stringify({ outline: focusedStyle.outline, border: focusedStyle.borderColor, shadow: focusedStyle.boxShadow }));
@@ -353,7 +363,8 @@ app.once('browser-window-created', (_event, win) => {
           throw Error('Adaptive aspect ratio failed: ' + JSON.stringify({ flat, tall }));
         }
 
-        // Configure custom default save folder + custom dual views + enable pure 导出模式
+        // Configure custom default save folder + custom dual views + enable 自动出图
+        $('outputPanelButton').click();
         $('btnSheetDirBrowse').click();
         await new Promise(r => setTimeout(r, 80));
         if ($('sheetOutputDir').value !== ${JSON.stringify(customOutDir)}) {

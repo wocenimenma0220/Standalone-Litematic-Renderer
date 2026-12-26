@@ -146,11 +146,15 @@ public final class JsonRpcServer {
             case "ping":
                 return Map.of("pong", true, "home", this.engine.home().toString());
 
+            case "unloadResources":
+                this.engine.unloadResources();
+                return Map.of("unloaded", true);
+
             case "loadResources": {
                 String root = MiniJson.asString(p.get("root"), null);
+                String baseJar = MiniJson.asString(p.get("baseJar"), "");
+                if (!baseJar.isBlank()) root = baseJar;
                 Path path = root == null ? this.engine.defaultPackRoot() : Path.of(root);
-                String baseJar = MiniJson.asString(p.get("baseJar"), null);
-                Path baseJarPath = (baseJar == null || baseJar.isBlank()) ? null : Path.of(baseJar);
 
                 java.util.List<String> imports = new java.util.ArrayList<>();
                 java.util.List<Object> arr = MiniJson.asArray(p.get("imports"));
@@ -159,7 +163,7 @@ public final class JsonRpcServer {
                         if (o instanceof String s) imports.add(s);
                     }
                 }
-                return this.engine.loadResources(path, imports, baseJarPath);
+                return this.engine.loadResources(path, imports);
             }
 
             case "open": {

@@ -7,7 +7,7 @@ source_root = root.parents[1] / "26.3-client-src/net/minecraft"
 source = source_root / "world/item/Items.java"
 text = source.read_text(encoding="utf-8")
 colors = "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()
-items = {"minecraft:" + p.stem: 64 for p in (root / "assets/vanilla/assets/minecraft/items").glob("*.json")}
+items = {"minecraft:" + p.stem: 64 for p in (source_root.parents[1] / "assets/minecraft/items").glob("*.json")}
 references = {}
 for kind in ("ItemIds", "BlockItemIds"):
     reference_text = (source_root / f"references/{kind}.java").read_text(encoding="utf-8")

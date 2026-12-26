@@ -9,9 +9,10 @@ import java.nio.file.Path;
 public final class Main {
     public static void main(String[] args) throws Exception {
         Path base = Path.of(System.getProperty("litematicrender.home", ".")).toAbsolutePath();
-        Path vanilla = base.resolve("assets/vanilla");
+
 
         if (args.length > 0 && args[0].equals("--render")) {
+            Path vanilla = io.github.litematicrender.resource.GameResources.clientJar(base);
             String[] rest = new String[args.length - 1];
             System.arraycopy(args, 1, rest, 0, rest.length);
             CliRenderer.main(buildCliArgs(rest, vanilla));
@@ -23,6 +24,7 @@ public final class Main {
                 System.err.println("usage: --anim <file.litematic> [out.gif] [size] [frames]");
                 System.exit(2);
             }
+            Path vanilla = io.github.litematicrender.resource.GameResources.clientJar(base);
             Path schem = Path.of(args[1]);
             Path out = Path.of(args.length > 2 ? args[2] : "animation.gif");
             int size = args.length > 3 ? Integer.parseInt(args[3]) : 512;

@@ -112,7 +112,7 @@ public final class ScalableLuxLightingStudy {
     private static void write(Path file,Object value)throws Exception{var method=JsonRpcServer.class.getDeclaredMethod("toJson",Object.class);method.setAccessible(true);Files.writeString(file,(String)method.invoke(null,value));}
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args[0]).toAbsolutePath(),out=root.resolve("tools/verify/lod-output/scalablelux-study");Files.createDirectories(out);System.setProperty("litematicrender.home",root.toString());
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var shapes=new BlockShape(baker,atlas);
             List<Case> cases=new ArrayList<>(List.of(artificial("open-sky",96,64,96,registry),artificial("roof-and-lamps",96,64,96,registry),artificial("partial-sections",48,33,35,registry)));
             if(args.length>1)cases.add(realCrop(Path.of(args[1]).toAbsolutePath(),registry));

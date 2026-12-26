@@ -11,7 +11,7 @@
   ]);
 
   const COMMAND_SPECS = [
-    { group: 'level1', cmd: '/help', syntax: '/help [指令]', desc: '显示一级全局指令与二级选区指令目录，或查看指定指令说明' },
+    { group: 'level1', cmd: '/help', syntax: '/help [指令]', desc: '查看指令列表或指定指令的说明' },
     { group: 'level1', cmd: '/commands', syntax: '/commands', desc: '打开指令帮助面板' },
     { group: 'level1', cmd: '/pos', syntax: '/pos', desc: '显示当前坐标、相机视角、选区边界与投影摘要' },
     { group: 'level1', cmd: '/tp', syntax: '/tp <x> <y> <z> [yaw] [pitch]', desc: '进入漫游并传送相机至目标坐标（支持 ~ 相对偏移）' },
@@ -22,24 +22,24 @@
     { group: 'level1', cmd: '/search', syntax: '/search <名称或ID>', desc: '按中文名称或方块 ID 搜索并在 3D 视图高亮匹配方块' },
     { group: 'level1', cmd: '/clearsearch', syntax: '/clearsearch', desc: '清除方块搜索高亮状态' },
     { group: 'level1', cmd: '/locate', syntax: '/locate [序号]', desc: '飞往定位当前搜索结果中的第 N 个匹配方块' },
-    { group: 'level1', cmd: '/bg', syntax: '/bg <checker|sky|white|dark|color|image> [#颜色]', desc: '切换视图与导出的背景模式或自选背景颜色' },
+    { group: 'level1', cmd: '/bg', syntax: '/bg <studio|checker|sky|white|dark|color|image> [#颜色]', desc: '切换视图与导出的背景模式或自选背景颜色' },
     { group: 'level1', cmd: '/light', syntax: '/light <bright|smooth|off>', desc: '切换明亮光照、平滑光照或关闭光照后重建视图' },
     { group: 'level1', cmd: '/layer', syntax: '/layer <Y|off>', desc: '开启逐层渲染并跳至指定 Y 层，或切回区域框选模式' },
-    { group: 'level1', cmd: '/tool', syntax: '/tool <selection|edit|none>', desc: '切换选择渲染工具、更改投影工具或退出工具模式' },
+    { group: 'level1', cmd: '/tool', syntax: '/tool <selection|edit|none>', desc: '启用选点工具、投影编辑或退出当前工具' },
     { group: 'level1', cmd: '/export', syntax: '/export <png|gif|sheet> [分辨率] [gpu|cpu]', desc: '导出 PNG、360° GIF 或双视角展示图' },
     { group: 'level1', cmd: '/sheet', syntax: '/sheet [主视角] [副视角]', desc: '按自适应尺寸生成并复制双视角展示图 PNG' },
-    { group: 'level1', cmd: '/sheetmode', syntax: '/sheetmode [on|off]', desc: '开启或关闭纯粹导出模式（拖入即出展示图）' },
+    { group: 'level1', cmd: '/sheetmode', syntax: '/sheetmode [on|off]', desc: '切换自动出图，打开投影时生成双视角展示图' },
     { group: 'level1', cmd: '/materials', syntax: '/materials [close]', desc: '打开或关闭当前投影的材料统计弹窗' },
     { group: 'level1', cmd: '/fullscreen', syntax: '/fullscreen [on|off]', desc: '切换窗口全屏状态' },
-    { group: 'level1', cmd: '/sidebar', syntax: '/sidebar [on|off]', desc: '展开或收起左侧控制面板' },
+    { group: 'level1', cmd: '/sidebar', syntax: '/sidebar [on|off]', desc: '展开或收起属性面板' },
     { group: 'level1', cmd: '/console', syntax: '/console [on|off]', desc: '显示或隐藏底部日志与指令面板' },
     { group: 'level1', cmd: '/reload', syntax: '/reload', desc: '强制重新构建当前三维或软件预览场景' },
     { group: 'level1', cmd: '/stop', syntax: '/stop', desc: '强制停止当前正在进行的预览或大投影加载' },
     { group: 'level1', cmd: '/update', syntax: '/update', desc: '检查 GitHub 版本更新（安装版自动补丁 / ZIP 版引导下载）' },
 
-    { group: 'level2', cmd: '//select', syntax: '//select <1|2> [X Y Z]', desc: '设置渲染范围角点 1 或 2（需开启选择渲染工具）' },
-    { group: 'level2', cmd: '//pos1', syntax: '//pos1 [X Y Z]', desc: '开启选区工具并设置角点 1（支持 ~ 与准星方块）' },
-    { group: 'level2', cmd: '//pos2', syntax: '//pos2 [X Y Z]', desc: '开启选区工具并设置角点 2（支持 ~ 与准星方块）' },
+    { group: 'level2', cmd: '//select', syntax: '//select <1|2> [X Y Z]', desc: '设置角点 1 或 2（需开启选点工具）' },
+    { group: 'level2', cmd: '//pos1', syntax: '//pos1 [X Y Z]', desc: '开启选点工具并设置角点 1（支持 ~ 与准星方块）' },
+    { group: 'level2', cmd: '//pos2', syntax: '//pos2 [X Y Z]', desc: '开启选点工具并设置角点 2（支持 ~ 与准星方块）' },
     { group: 'level2', cmd: '//desel', syntax: '//desel', desc: '清除当前两个选区角点并还原选区状态' },
     { group: 'level2', cmd: '//expand', syntax: '//expand <数量> [n|s|w|e|u|d|方向]', desc: '沿指定方向或当前视线方向扩展选区' },
     { group: 'level2', cmd: '//contract', syntax: '//contract <数量> [n|s|w|e|u|d|方向]', desc: '沿指定方向或当前视线方向收缩选区' },
@@ -148,30 +148,17 @@
     if (!state.viewReady || state.cpuPreview || !state.view) throw Error('此指令需要 GPU 三维预览就绪');
   }
 
-  function resolveRegionCorners() {
+  function resolveSelectionBounds() {
     requireGpuReady();
-    const sel = state.selection;
-    if (sel.corners[0] && sel.corners[1]) {
-      const a = sel.corners[0], b = sel.corners[1];
-      return {
-        min: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2])],
-        max: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.max(a[2], b[2])],
-      };
-    }
-    if (sel.mode === 'layer' && state.view) {
-      return {
-        min: [Math.floor(state.view.min[0]), sel.layer, Math.floor(state.view.min[2])],
-        max: [Math.ceil(state.view.max[0]) - 1, sel.layer, Math.ceil(state.view.max[2]) - 1],
-      };
-    }
-    throw Error('请先用 //pos1 与 //pos2（或 //select）设置两个选区角点');
+    const bounds = state.selection.range(state.view);
+    if (!bounds) throw Error('请先用 //pos1 与 //pos2（或 //select）设置两个选区角点');
+    return bounds;
   }
 
-  function cornersToBounds(corners) {
-    return {
-      min: corners.min.slice(),
-      max: corners.max.map(v => v + 1),
-    };
+  function resolveRegionCorners() {
+    // 仅调整角点时需要将半开范围的上界转换为最后一格的坐标。
+    const { min, max } = resolveSelectionBounds();
+    return { min, max: max.map(v => v - 1) };
   }
 
   function applyCorners(min, max) {
@@ -252,8 +239,7 @@
         throw Error(`用法：${cmd} <非零整数> [方向]`);
       }
       const [axis, sign, dirName] = resolveDirection(args[1]);
-      const box = resolveRegionCorners();
-      const nextMin = box.min.slice(), nextMax = box.max.slice();
+      const { min: nextMin, max: nextMax } = resolveRegionCorners();
       if (cmd === '//shift') {
         nextMin[axis] += amount * sign;
         nextMax[axis] += amount * sign;
@@ -289,9 +275,8 @@
       }
       const flag = (args[1] || '').toLowerCase();
       if (flag && flag !== '-h' && flag !== '-v') throw Error('可选参数只支持 -h（仅水平）或 -v（仅垂直）');
-      const box = resolveRegionCorners();
+      const { min: nextMin, max: nextMax } = resolveRegionCorners();
       const delta = cmd === '//outset' ? amount : -amount;
-      const nextMin = box.min.slice(), nextMax = box.max.slice();
       for (let axis = 0; axis < 3; axis++) {
         if (flag === '-h' && axis === 1) continue;
         if (flag === '-v' && axis !== 1) continue;
@@ -305,13 +290,12 @@
     }
 
     if (cmd === '//size' || cmd === '//count' || cmd === '//distr') {
-      const box = resolveRegionCorners();
-      const bounds = cornersToBounds(box);
+      const bounds = resolveSelectionBounds();
       const query = cmd === '//count' && args.length ? args.join(' ') : null;
       const stats = await window.engine.selectionStats({ selection: bounds, query });
-      const dims = [box.max[0] - box.min[0] + 1, box.max[1] - box.min[1] + 1, box.max[2] - box.min[2] + 1];
       if (cmd === '//size') {
-        log(`选区尺寸：${dims.join(' × ')} · 体积 ${stats.volume.toLocaleString()} 格 · 非空气 ${stats.nonAir.toLocaleString()} 格（空气 ${stats.air.toLocaleString()} 格 · ${stats.uniqueBlocks} 种方块）`, 'ok');
+        const dims = bounds.max.map((value, axis) => value - bounds.min[axis]);
+        log(`选区尺寸：${dims.join(' × ')}，体积 ${stats.volume.toLocaleString()} 格，非空气 ${stats.nonAir.toLocaleString()} 格（空气 ${stats.air.toLocaleString()} 格，${stats.uniqueBlocks} 种方块）`, 'ok');
       } else if (cmd === '//count') {
         log(`选区统计${query ? ` [${query}]` : '（全部非空气方块）'}：匹配 ${stats.matched.toLocaleString()} 格 / 总体积 ${stats.volume.toLocaleString()} 格`, 'ok');
       } else {
@@ -326,8 +310,7 @@
 
     if (cmd === '//set') {
       if (args.length !== 1) throw Error('用法：//set <方块[属性]>（支持中文方块名、ID 或 air）');
-      const box = resolveRegionCorners();
-      const bounds = cornersToBounds(box);
+      const bounds = resolveSelectionBounds();
       const spec = parseBlockSpec(args[0]);
       const result = await window.projectionEditor.applyExternal(
         () => window.engine.editRegion({ action: 'set', selection: bounds, target: { id: spec.id, states: spec.states } }),
@@ -339,8 +322,7 @@
 
     if (cmd === '//replace') {
       if (args.length < 1 || args.length > 2) throw Error('用法：//replace [原方块] <目标方块[属性]>');
-      const box = resolveRegionCorners();
-      const bounds = cornersToBounds(box);
+      const bounds = resolveSelectionBounds();
       const fromSpec = args.length === 2 ? parseBlockSpec(args[0]) : null;
       const toSpec = parseBlockSpec(args[args.length - 1]);
       const result = await window.projectionEditor.applyExternal(
@@ -365,7 +347,7 @@
       if (!result?.changed) {
         log(action === 'undo' ? '没有可撤销的修改。' : '没有可重做的修改。');
       } else {
-        log(`${action === 'undo' ? '已撤销' : '已重做'}上一步修改（撤销栈 ${result.undo} · 重做栈 ${result.redo}）。`, 'ok');
+        log(`${action === 'undo' ? '已撤销' : '已重做'}上一步修改（撤销栈 ${result.undo}，重做栈 ${result.redo}）。`, 'ok');
       }
       return;
     }
@@ -381,7 +363,7 @@
       }
       const l1 = COMMAND_SPECS.filter(c => c.group === 'level1').map(c => c.cmd).join(' ');
       const l2 = COMMAND_SPECS.filter(c => c.group === 'level2').map(c => c.cmd).join(' ');
-      log(`一级全局指令：${l1}\n二级选区指令：${l2}\n输入 /help <指令> 查看详情，或 /commands 打开完整说明窗。`, 'ok');
+      log(`全局指令：${l1}\n选区指令：${l2}\n输入 /help <指令> 查看详情，或 /commands 打开完整说明窗。`, 'ok');
       return;
     }
 
@@ -397,9 +379,9 @@
       if (state.fly) {
         const degYaw = ((-state.flyYaw * 180) / Math.PI).toFixed(1);
         const degPitch = ((state.flyPitch * 180) / Math.PI).toFixed(1);
-        lines.push(`漫游位置：${state.flyPos.map(v => v.toFixed(2)).join(', ')} · Yaw ${degYaw}° · Pitch ${degPitch}°`);
+        lines.push(`漫游位置：${state.flyPos.map(v => v.toFixed(2)).join(', ')}，方位角 ${degYaw}°，俯仰角 ${degPitch}°`);
       } else {
-        lines.push(`环绕视角：Yaw ${els.rotation.value}° · Pitch ${els.slant.value}° · Zoom ${state.zoom.toFixed(2)}×`);
+        lines.push(`环绕视角：方位角 ${els.rotation.value}°，俯仰角 ${els.slant.value}°，缩放 ${state.zoom.toFixed(2)}×`);
       }
       if (state.selection?.corners?.some(Boolean)) {
         const cText = state.selection.corners.map((p, i) => `角点${i + 1}=${p ? p.join(',') : '未设'}`).join('  ');
@@ -446,7 +428,7 @@
         const yaw = Number(args[0]), pitch = Number(args[1]);
         if (!Number.isFinite(yaw) || !Number.isFinite(pitch)) throw Error('用法：/view <预设名 | yaw pitch>');
         applyViewAngles(yaw, pitch);
-        log(`已设置环绕视角 Yaw ${els.rotation.value}° · Pitch ${els.slant.value}°`, 'ok');
+        log(`已设置环绕视角，方位角 ${els.rotation.value}°，俯仰角 ${els.slant.value}°`, 'ok');
         return;
       }
       throw Error('用法：/view <iso|dimetric|dimetric_wiki|front|back|left|right|top|bottom> 或 /view <yaw> <pitch>');
@@ -505,8 +487,8 @@
 
     if (cmd === '/bg') {
       const mode = (args[0] || '').toLowerCase();
-      if (!['checker', 'sky', 'white', 'dark', 'color', 'image'].includes(mode)) {
-        throw Error('用法：/bg <checker|sky|white|dark|color|image> [#hex]');
+      if (!['studio', 'checker', 'sky', 'white', 'dark', 'color', 'image'].includes(mode)) {
+        throw Error('用法：/bg <studio|checker|sky|white|dark|color|image> [#hex]');
       }
       if (mode === 'image' && !state.background) throw Error('请先通过工具栏「导入背景…」选择图片');
       if (mode === 'color' && args[1]) {
@@ -565,12 +547,12 @@
       }
       if (target === 'selection' || target === 'sel') {
         await toggleSelection(true);
-        log('已开启选择渲染工具。', 'ok');
+        log('已开启选点工具。', 'ok');
         return;
       }
       if (target === 'edit') {
         await window.projectionEditor.toggle(true);
-        log('已开启更改投影工具。', 'ok');
+        log('已开启投影编辑。', 'ok');
         return;
       }
       throw Error('用法：/tool <selection|edit|none>');
@@ -660,8 +642,8 @@
       return;
     }
 
-    if (trimmed.startsWith('//')) throw Error(`未知二级指令「${cmd}」，输入 /help 查看全部支持指令`);
-    if (trimmed.startsWith('/')) throw Error(`未知一级指令「${cmd}」，输入 /help 查看全部支持指令`);
+    if (trimmed.startsWith('//')) throw Error(`未知选区指令「${cmd}」，输入 /help 查看全部支持指令`);
+    if (trimmed.startsWith('/')) throw Error(`未知全局指令「${cmd}」，输入 /help 查看全部支持指令`);
     throw Error('指令需以 /（一级全局指令）或 //（二级选区/编辑指令）开头');
   }
 
@@ -680,7 +662,7 @@
     const prefix = (endsWithSpace ? '' : parts[parts.length - 1]).toLowerCase();
     let pool = [];
     if (cmd === '/view' || cmd === '/sheet') pool = (window.ViewPresets?.LIST || []).map(p => p.id).concat(cmd === '/sheet' ? ['current', 'current_reverse'] : []);
-    else if (cmd === '/bg') pool = ['checker', 'sky', 'white', 'dark', 'color', 'image'];
+    else if (cmd === '/bg') pool = ['studio', 'checker', 'sky', 'white', 'dark', 'color', 'image'];
     else if (cmd === '/light') pool = ['bright', 'smooth', 'off'];
     else if (cmd === '/export') pool = argIndex === 0 ? ['png', 'gif', 'sheet'] : ['1024', '2048', '4096', 'lossless', 'gpu', 'cpu'];
     else if (cmd === '/tool') pool = ['selection', 'edit', 'none'];

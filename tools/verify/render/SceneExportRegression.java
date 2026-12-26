@@ -11,7 +11,7 @@ public class SceneExportRegression {
         Path root=Path.of(args[0]).toAbsolutePath(),file=Path.of(args[1]),output=Path.of(args[2]);Files.createDirectories(output);
         System.setProperty("litematicrender.skins.offline","true");System.setProperty("litematicrender.home",root.toString());
         try(var engine=new RenderEngine(root)) {
-            engine.loadResources(root.resolve("assets/vanilla"));engine.open(file);
+            engine.loadResources(engine.defaultPackRoot());engine.open(file);
             var exported=engine.exportScene(output.resolve("reference-atlas.png"),output.resolve("reference-mesh.bin"));
             SceneMesh before=(SceneMesh)field(engine,"scene");
             var atlas=(SpriteAtlas)field(engine,"atlas");var colors=(Colormaps)field(engine,"colormaps");

@@ -4,19 +4,24 @@ const { app, BrowserWindow, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { buildMinimalZip, writeClientFixture } = require('./client-fixture.cjs');
 
 const root = process.argv[2] || path.resolve(__dirname, '../../..');
 const out = path.join(__dirname, '../mc-linkage-ui-output');
 process.argv = process.argv.slice(0, 2);
 
 fs.mkdirSync(out, { recursive: true });
-for (const oldFile of ['01-welcome.png', '02-help.png', '03-mc-link-packs.png', '04-mc-link-schematics.png', '05-version-mapping.png', '06-workspace-legacy.png', 'result.json', 'stdout.log', 'stderr.log']) {
+for (const oldFile of ['01-instance.png', '01-about.png', '02-help.png', '03-mc-link-packs.png', '04-mc-link-schematics.png', '05-version-mapping.png', '06-workspace-legacy.png', 'result.json', 'stdout.log', 'stderr.log']) {
   try { fs.unlinkSync(path.join(out, oldFile)); } catch {}
 }
 for (const oldDir of ['invalid-mc-dir', '1.21.11-Fabric-Test', '1.21.8-Fabric-Test', 'settings']) {
   try { fs.rmSync(path.join(out, oldDir), { recursive: true, force: true }); } catch {}
 }
 app.setPath('userData', path.join(out, 'electron'));
+fs.mkdirSync(path.join(out, 'settings'), { recursive: true });
+fs.writeFileSync(path.join(out, 'settings/ui.json'), JSON.stringify({ clearCacheOnExit: false }));
+fs.mkdirSync(path.join(out, 'renders'), { recursive: true });
+fs.writeFileSync(path.join(out, 'renders/packs.json'), '[]');
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 BrowserWindow.prototype.show = function showHidden() {
@@ -31,78 +36,6 @@ settings.UiSettings = class extends OriginalUiSettings {
     super(out);
   }
 };
-
-function buildMinimalZip(entries) {
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
-
-  for (const entry of entries) {
-    const nameBuf = Buffer.from(entry.name, 'utf8');
-    const dataBuf = Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, 'utf8');
-    const crc = crc32(dataBuf);
-
-    const local = Buffer.alloc(30 + nameBuf.length);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0, 6);
-    local.writeUInt16LE(0, 8);
-    local.writeUInt16LE(0, 10);
-    local.writeUInt16LE(0, 12);
-    local.writeUInt32LE(crc >>> 0, 14);
-    local.writeUInt32LE(dataBuf.length, 18);
-    local.writeUInt32LE(dataBuf.length, 22);
-    local.writeUInt16LE(nameBuf.length, 26);
-    local.writeUInt16LE(0, 28);
-    nameBuf.copy(local, 30);
-
-    const central = Buffer.alloc(46 + nameBuf.length);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt16LE(0, 8);
-    central.writeUInt16LE(0, 10);
-    central.writeUInt16LE(0, 12);
-    central.writeUInt16LE(0, 14);
-    central.writeUInt32LE(crc >>> 0, 16);
-    central.writeUInt32LE(dataBuf.length, 20);
-    central.writeUInt32LE(dataBuf.length, 24);
-    central.writeUInt16LE(nameBuf.length, 28);
-    central.writeUInt16LE(0, 30);
-    central.writeUInt16LE(0, 32);
-    central.writeUInt16LE(0, 34);
-    central.writeUInt16LE(0, 36);
-    central.writeUInt32LE(0, 38);
-    central.writeUInt32LE(offset, 42);
-    nameBuf.copy(central, 46);
-
-    localParts.push(local, dataBuf);
-    centralParts.push(central);
-    offset += local.length + dataBuf.length;
-  }
-
-  const centralBuf = Buffer.concat(centralParts);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(0x06054b50, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralBuf.length, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-
-  return Buffer.concat([...localParts, centralBuf, eocd]);
-}
-
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-  }
-  return (c ^ 0xffffffff) >>> 0;
-}
 
 function nbtUtf8(str) {
   const b = Buffer.from(str, 'utf8');
@@ -183,10 +116,10 @@ function buildCrossVerLitematic() {
 
 // Create fixture directories
 const invalidDir = path.join(out, 'invalid-mc-dir');
-fs.mkdirSync(invalidDir, { recursive: true });
+fs.mkdirSync(path.join(invalidDir, 'resourcepacks'), { recursive: true });
 
 const mcDir = path.join(out, '1.21.11-Fabric-Test');
-fs.mkdirSync(path.join(mcDir, 'resourcepacks'), { recursive: true });
+writeClientFixture(mcDir);
 fs.mkdirSync(path.join(mcDir, 'schematics'), { recursive: true });
 fs.mkdirSync(path.join(mcDir, 'mods'), { recursive: true });
 
@@ -204,6 +137,7 @@ fs.writeFileSync(path.join(mcDir, 'schematics', 'crossver-sample.litematic'), bu
 
 const dialogQueue = [
   { canceled: false, filePaths: [invalidDir] },
+  { canceled: false, filePaths: [mcDir] },
   { canceled: false, filePaths: [mcDir] },
 ];
 
@@ -223,18 +157,38 @@ app.once('browser-window-created', (_event, win) => {
       const step1 = await win.webContents.executeJavaScript(`(async () => {
         const check = (ok, msg) => { if (!ok) throw Error(msg); };
         await window.__uiReady;
-        check(els.welcome.open, 'welcome dialog did not open initially');
-        check(document.activeElement !== els.authorLink, 'authorLink unexpectedly received initial focus (yellow focus ring regression)');
-        const linkStyle = getComputedStyle(els.authorLink);
-        check(linkStyle.outlineStyle === 'none', 'authorLink should not show focus outline on initial welcome open: ' + linkStyle.outlineStyle);
+        check(!els.welcome.open, 'About should not open on startup');
+        const instanceDialog = document.getElementById('mcLinkDialog');
+        const deadline = Date.now() + 30000;
+        while (!instanceDialog.open) {
+          if (Date.now() > deadline) throw Error('missing first-run Minecraft instance prompt');
+          await new Promise(r => setTimeout(r, 40));
+        }
+        check(!state.resourcesLoaded, 'resources loaded without a Minecraft instance');
+        check(!document.getElementById('mcUseJarAssets'), 'obsolete JAR toggle still visible');
+        check(document.querySelectorAll('dialog[open]').length === 1, 'another dialog covered instance selection');
+        check($('debugConsole').classList.contains('hidden'), 'console visible on first launch');
+        check(els.bgMode.value === 'studio' && renderParams(128, 128).transparent, 'studio default must export transparent');
         return { activeId: document.activeElement?.id || document.activeElement?.tagName };
       })()`);
-      await snap('01-welcome.png');
+      await snap('01-instance.png');
+
+      await win.webContents.executeJavaScript(`(async () => {
+        document.getElementById('mcLinkClose').click();
+        els.menuFile.click();
+        if (!$('menuAbout').getClientRects().length) throw Error('About not visible in File menu');
+        $('menuAbout').click();
+        if (!els.welcome.open || !els.menuFileDrop.classList.contains('hidden')) throw Error('File > About did not open');
+        if (document.activeElement === els.authorLink || getComputedStyle(els.authorLink).outlineStyle !== 'none') {
+          throw Error('Author link unexpectedly focused when opening About');
+        }
+      })()`);
+      await snap('01-about.png');
 
       const step2 = await win.webContents.executeJavaScript(`(async () => {
         const check = (ok, msg) => { if (!ok) throw Error(msg); };
         await dismissWelcome(false);
-        check(!els.welcome.open, 'welcome did not close');
+        check(!els.welcome.open, 'About did not close');
         const mcBtn = document.getElementById('menuMcLink');
         const helpBtn = document.getElementById('menuHelp');
         check(mcBtn && helpBtn, 'missing top bar menuMcLink or menuHelp button');
@@ -261,15 +215,19 @@ app.once('browser-window-created', (_event, win) => {
         document.getElementById('menuMcLink').click();
         await until(() => document.getElementById('mcLinkDialog').open);
 
-        // 1. Invalid dir missing resourcepacks
+        // A resourcepacks folder alone cannot supply client models and textures.
         document.getElementById('mcLinkChooseBtn').click();
         await until(() => !document.getElementById('mcLinkChooseBtn').disabled);
         const errText = document.getElementById('mcLinkStatus').textContent || '';
-        check(errText.includes('resourcepacks'), 'expected missing resourcepacks validation error, got: ' + errText);
+        check(!state.resourcesLoaded && /jar|客户端|实例/i.test(errText), 'expected missing client error, got: ' + errText);
 
         // 2. Valid MC dir
         document.getElementById('mcLinkChooseBtn').click();
-        await until(() => !document.getElementById('mcLinkChooseBtn').disabled && (document.getElementById('mcStatVersion').textContent || '').includes('1.21.11'));
+        await until(() => !document.getElementById('mcLinkChooseBtn').disabled && state.resourcesLoaded && !state.rendering);
+        const base = els.packList.querySelector('[data-pack="vanilla"]');
+        check(base?.textContent.includes('1.21.11'), 'selected instance was not loaded immediately');
+        if (!document.getElementById('mcLinkDialog').open) document.getElementById('menuMcLink').click();
+        await until(() => document.getElementById('mcLinkDialog').open && document.getElementById('mcStatVersion').textContent.includes('1.21.11'));
         const badgeText = document.getElementById('mcLinkSidebarBadge').textContent || '';
         check(badgeText.includes('1.21.11'), 'sidebar badge did not update: ' + badgeText);
       })()`);
@@ -281,7 +239,8 @@ app.once('browser-window-created', (_event, win) => {
         const until = async (fn) => { const end = Date.now() + 60000; while (!fn()) { if (Date.now() > end) throw Error('timeout'); await wait(40); } };
 
         document.getElementById('mcSyncEnabledPacksBtn').click();
-        await until(() => !state.busy && state.packs.some(p => p.endsWith('TestOrePack.zip')));
+        await until(() => !state.rendering && state.packs.some(p => p.endsWith('TestOrePack.zip')));
+        check(els.packList.querySelectorAll('.pack').length === 2, 'expected instance and synced pack');
 
         document.getElementById('mcTabSchematics').click();
         await until(() => !document.getElementById('mcPanelSchematics').classList.contains('hidden'));
@@ -340,7 +299,28 @@ app.once('browser-window-created', (_event, win) => {
       })()`);
       await snap('06-workspace-legacy.png');
 
-      const report = { pass: true, step1, step2, step4, step5, step6 };
+      const relink = await win.webContents.executeJavaScript(`(async () => {
+        const until = async fn => {
+          const deadline = Date.now() + 30000;
+          while (!fn()) {
+            if (Date.now() > deadline) throw Error('instance change timed out: ' + $('mcLinkStatus').textContent);
+            await new Promise(resolve => setTimeout(resolve, 40));
+          }
+        };
+        const file = state.file;
+        await window.McVersionUi.openMcLinkDialog();
+        $('mcLinkRefreshBtn').click();
+        await until(() => !$('mcLinkChooseBtn').disabled && !state.rendering);
+        if (!state.viewReady || state.file !== file) throw Error('refresh lost the current preview');
+        $('mcLinkUnlinkBtn').click();
+        await until(() => !$('mcLinkChooseBtn').disabled && !state.resourcesLoaded);
+        if (state.file || state.info || state.clientJar || state.viewReady || els.packList.querySelector('[data-pack="vanilla"]')) throw Error('stale resources after unlink');
+        $('mcLinkChooseBtn').click();
+        await until(() => !$('mcLinkDialog').open && state.viewReady && !state.rendering);
+        if (state.file !== file) throw Error('relink did not reopen pending file');
+        return true;
+      })()`);
+      const report = { pass: true, step1, step2, step4, step5, step6, relink };
       fs.writeFileSync(path.join(out, 'result.json'), JSON.stringify(report, null, 2));
       console.log(JSON.stringify(report));
       app.quit();

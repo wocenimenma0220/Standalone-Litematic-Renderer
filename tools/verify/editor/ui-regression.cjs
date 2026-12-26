@@ -24,22 +24,37 @@ app.once('browser-window-created', (_event, win) => {
   testWindow = win;
   win.webContents.once('did-finish-load', async () => {
     try {
-      let first = await execute(`await window.__uiReady;
-        return { welcome: els.welcome.open, text: els.welcome.textContent, link: els.authorLink.textContent,
-          mode: els.bgMode.value, checker: els.viewport.classList.contains('checker'), title: document.title,
+      const first = await execute(`await window.__uiReady; await window.__resourcesReady;
+        return { welcome: els.welcome.open, needsInstance: !state.resourcesLoaded, prompt: $('mcLinkDialog').open,
+          consoleHidden: $('debugConsole').classList.contains('hidden'), transparent: renderParams(192,128).transparent,
+          mode: els.bgMode.value, studio: els.viewport.classList.contains('studio'), title: document.title,
           icon: document.querySelector('.brand-icon').naturalWidth };`);
-      check(first.welcome && first.text.includes('作者 kinda sus') && first.text.includes('喜欢的话支持一下作者吧'), 'first-launch author dialog');
-      check(first.mode === 'checker' && first.checker, 'default checker background');
-      check(first.title === '投影预览' && first.icon === 256, 'Chinese application name and custom icon');
-      check(first.link === '网页链接', 'four-character author link');
+      check(!first.welcome && first.consoleHidden, 'About and console hidden on startup');
+      check(first.mode === 'studio' && first.studio && first.transparent, 'default studio background with transparent export');
+      check(first.title === '投影渲染' && first.icon === 256, 'Chinese application name and custom icon');
+      if (first.needsInstance) {
+        check(first.prompt, 'first launch prompts for a Minecraft instance');
+        const { linkedMcDir } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../settings/ui.json'), 'utf8'));
+        if (!linkedMcDir) throw Error('A linked Minecraft instance is required');
+        selected.push(linkedMcDir);
+        await execute(`$('mcLinkChooseBtn').click();
+          const deadline = Date.now() + 60000;
+          while ($('mcLinkChooseBtn').disabled || !state.resourcesLoaded) {
+            if (Date.now() > deadline) throw Error('Instance selection timed out');
+            await new Promise(r => setTimeout(r, 40));
+          }
+          $('mcLinkClose').click();`);
+      }
+      const about = await execute(`els.menuFile.click(); $('menuAbout').click();
+        return { open: els.welcome.open, text: els.welcome.textContent, link: els.authorLink.textContent };`);
+      check(about.open && about.text.includes('作者 LiteKinda') && about.link === '作者主页', 'File > About shows author and link');
       await execute(`els.authorLink.click(); await new Promise(r=>setTimeout(r,100)); await dismissWelcome(false);`);
       check(links.length === 1 && links[0] === 'https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&vd_source=d1e157c09b3321a7ecaf103abcde1586', 'specified link opens externally');
-      check((await execute('return await window.appUi.settings();')).showWelcome, 'close keeps next-launch dialog');
+      check(await execute('return !els.welcome.open;'), 'About closes');
       await reload();
-      check(await execute('return els.welcome.open;'), 'dialog appears again after close');
-      await execute('await dismissWelcome(true);');
-      await reload();
-      check(await execute('return !els.welcome.open && !(await window.appUi.settings()).showWelcome;'), 'do-not-show preference survives reload');
+      check(await execute('return !els.welcome.open;'), 'About remains closed after reload');
+      check(await execute(`els.menuFile.click(); $('menuAbout').click(); return els.welcome.open;`), 'About can be reopened manually');
+      await execute('await dismissWelcome(false);');
       selected.push(path.join(outputDirectory, 'background.png'));
       let imported = await execute(`const bg = await window.appUi.importBackground(); useBackground(bg);
         return { mode: els.bgMode.value, image: els.viewport.style.backgroundImage, settings: (await window.appUi.settings()).background };`);
@@ -62,7 +77,7 @@ app.once('browser-window-created', (_event, win) => {
       const pngOut = path.join(outputDirectory, 'image-export.png');
       const gifOut = path.join(outputDirectory, 'image-export.gif');
       const gridOut = path.join(outputDirectory, 'grid-export.png');
-      let render = await execute(`await window.engine.loadResources(null); await loadFile(${JSON.stringify(schematic)});
+      let render = await execute(`await window.__resourcesReady; await loadFile(${JSON.stringify(schematic)});
         if (!state.viewReady) throw new Error('actual WebGL preview unavailable');
         els.transparent.checked = false;
         els.bgMode.value = 'image'; applyBackdrop(); await window.appUi.setBackgroundMode('image');
@@ -81,7 +96,7 @@ app.once('browser-window-created', (_event, win) => {
       `);
       check(fs.existsSync(pngOut) && fs.existsSync(gifOut) && fs.existsSync(gridOut), 'PNG and GIF background exports');
       check(render.alpha === 0, 'transparent export overrides selected background');
-      check(render.error === 0 && render.quads > 0 && render.title.includes('投影预览'), 'real WebGL preview remains healthy');
+      check(render.error === 0 && render.quads > 0 && render.title.includes('投影渲染'), 'real WebGL preview remains healthy');
       report.render = render;
       const preview = await execute('drawView(); return els.gl.toDataURL("image/png");');
       fs.writeFileSync(path.join(outputDirectory,'preview.png'),Buffer.from(preview.split(',')[1],'base64'));

@@ -34,7 +34,7 @@ function diagnostic(message) {
     fs.appendFileSync(file, new Date().toISOString() + ' ' + message + '\n', 'utf8');
   } catch {   }
 }
-app.setName('投影预览');
+app.setName('投影渲染');
 app.setAppUserModelId('io.kindasus.projectionpreview');
 
 const gotSingleInstanceLock = process.env.LITEMATIC_ALLOW_MULTI_INSTANCE === '1' || app.requestSingleInstanceLock();
@@ -46,7 +46,7 @@ let mainWindow = null;
 let windowDidFinishLoad = false;
 let engine = null;
 let renderStopPromise = null;
-let openedSchematic=null,resourceRoot=null,linkedMcInfo=null;
+let openedSchematic=null,linkedMcInfo=null;
 
 async function ensureLinkedMcInfo(forceRefresh = false) {
   const settings = await uiSettings.read();
@@ -178,7 +178,7 @@ function createWindow() {
     frame: false,
     backgroundColor: '#18181a',
     show: false,
-    title: '投影预览',
+    title: '投影渲染',
     icon: path.join(__dirname, 'app.ico'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -191,6 +191,8 @@ function createWindow() {
   // 应用已有页面菜单，关闭隐藏的原生菜单，避免释放 Alt 时抢走焦点和鼠标锁定。
 
   mainWindow.setMenu(null);
+  // 先保留窗口和编辑会话，提交失败时用户仍能返回编辑。
+  if (process.platform !== 'darwin') mainWindow.on('close', requestShutdown);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.webContents.on('render-process-gone', (_event, details) => diagnostic('preview process exited: ' + JSON.stringify(details)));
   mainWindow.webContents.once('destroyed', () => { sceneTransfer.close().catch(() => {});selectionTransfer.close().catch(()=>{}); });
@@ -248,29 +250,27 @@ function handleEngine(channel, handler) {
     return handler(client, event, ...args);
   });
 }
-async function loadEngineResources(client, root) {
-  const [imports, settings, mc] = await Promise.all([
-    packStore.read(),
-    uiSettings.read(),
-    ensureLinkedMcInfo(false),
-  ]);
+async function loadEngineResources(client, instanceDir) {
+  const mc = instanceDir ? await inspectMcFolder(instanceDir) : await ensureLinkedMcInfo();
+  if (!mc) throw Error('请在 MC联动 中选择已安装的游戏实例。');
+  const resources = { root: mc.jarPath, imports: await packStore.read() };
   requireCurrentEngine(client);
-  const baseJar = (settings.useLinkedMcJarAssets && mc?.jarPath) ? mc.jarPath : '';
-  const result = await client.call('loadResources', {
-    ...(root ? { root } : {}),
-    ...(baseJar ? { baseJar } : {}),
-    imports,
-  });
+  const result = await client.call('loadResources', resources);
   requireCurrentEngine(client);
+  if (instanceDir) {
+    await uiSettings.save({ linkedMcDir: mc.root });
+    linkedMcInfo = mc;
+  }
   await client.call('setVersionMapping', await buildVersionMappingPayload());
   requireCurrentEngine(client);
+  client.resourcesLoaded = true;
+  client.activeResources = resources;
   backgroundExports.resetWorker().catch(()=>{});
-  return client.resourcesLoaded = true,
-  resourceRoot = root || null,
-  result;
+  return { ...result, gameVersion: mc.gameVersion, jarPath: mc.jarPath };
 }
 
 ipcMain.handle('engine:forceStop', () => {
+  if (shutdownPromise) throw Error('应用正在退出');
   if (renderStopPromise) return renderStopPromise;
   const previous = engine;
   const previousPid=previous?.proc?.pid;
@@ -302,11 +302,11 @@ ipcMain.handle('engine:status', async () => {
 
 handleEngine('engine:ping', client => client.call('ping', {}));
 handleEngine('engine:selectBlock',(client,_event,ray)=>client.call('selectBlock',ray));
-handleEngine('engine:loadResources', (client, _e, root) => loadEngineResources(client, root));
+handleEngine('engine:loadResources', (client, _e, instanceDir) => loadEngineResources(client, instanceDir));
 handleEngine('engine:open', async (client, _e, file) => {
   if(!schematicFormats.accepts(file)||!(await fs.promises.stat(file)).isFile())throw Error('请选择 '+schematicFormats.label+' 结构文件');
   requireCurrentEngine(client);
-  if(!client.resourcesLoaded)await loadEngineResources(client,resourceRoot);
+  if(!client.resourcesLoaded)await loadEngineResources(client);
   diagnostic('opening schematic: '+file);
   try {await sceneTransfer.close();requireCurrentEngine(client);await selectionTransfer.close();await client.call('cancelPreview',{});const result=await client.call('open',{path:file});requireCurrentEngine(client);openedSchematic=file;diagnostic('schematic opened: '+file);return result;}
   catch(error){diagnostic('schematic open failed: '+file+'; '+error.message);throw error;}
@@ -318,17 +318,14 @@ ipcMain.handle('exports:start',async(_event,{kind,params})=>{
   if(!openedSchematic)throw Error('请先打开投影');
   const committed=await engine.call('commitEdits',{});if(committed.changed)openedSchematic=committed.path;
   const source=openedSchematic;
-  const [settings, mc, versionMapping] = await Promise.all([
-    uiSettings.read(),
-    ensureLinkedMcInfo(false),
-    buildVersionMappingPayload(),
-  ]);
-  const baseJar = (settings.useLinkedMcJarAssets && mc?.jarPath) ? mc.jarPath : '';
+  if (!engine.activeResources) throw Error('请先关联游戏实例并打开投影');
+  const resources = engine.activeResources;
+  const versionMapping = await buildVersionMappingPayload();
   return backgroundExports.submit({
     kind,
     source,
     params:await uiSettings.renderParams(params),
-    resources:{...(resourceRoot?{root:resourceRoot}:{}),...(baseJar?{baseJar}:{}),imports:await packStore.read()},
+    resources,
     versionMapping,
   });
 });
@@ -424,7 +421,7 @@ async function uniqueSheetPath(sourceFile, configuredDir = '') {
   const dirs = [];
   if (configuredDir && path.isAbsolute(configuredDir)) dirs.push(path.resolve(configuredDir));
   if (sourceFile) dirs.push(parsed.dir);
-  try { dirs.push(path.join(app.getPath('pictures'), '投影预览')); } catch { }
+  try { dirs.push(path.join(app.getPath('pictures'), '投影渲染')); } catch { }
   for (const dir of dirs) {
     try {
       await fs.promises.mkdir(dir, { recursive: true });
@@ -570,20 +567,10 @@ ipcMain.handle('dialog:saveMaterials',async(_event,{suggested,format,scope})=>{
 });
 handleEngine('engine:pickBlock', (client, _e, ray) => client.call('pickBlock', ray));
 
-function readResourceGameVersion() {
-  for (const base of [resourceRoot, APP_HOME]) {
-    if (!base) continue;
-    try {
-      const file = path.join(base, 'assets', 'vanilla', 'assets', 'version.json');
-      if (fs.existsSync(file)) {
-        const json = JSON.parse(fs.readFileSync(file, 'utf8'));
-        if (json?.id || json?.name) return String(json.name || json.id);
-      }
-    } catch { }
-  }
-  return '';
-}
-ipcMain.handle('ui:settings', async () => ({ ...(await uiSettings.settings()), defaultGameVersion: readResourceGameVersion() }));
+ipcMain.handle('ui:settings', async () => ({
+  ...(await uiSettings.settings()),
+  defaultGameVersion: (await ensureLinkedMcInfo())?.gameVersion || '',
+}));
 ipcMain.handle('ui:sheetSettings', async (_event, patch = {}) => {
   const { normalizeSheetStyle } = require('./sheet-style');
   const next = {};
@@ -817,22 +804,9 @@ handleEngine('engine:exportEdited',async(client,_event,request={})=>{
 });
 
 
-/** 用户资源路径持久化保存，加载在内置包之后以覆盖其外观。 */
+/** 只保存用户导入的路径，列表末尾优先级最高。 */
 const packStore = {
-  file: () => path.join(APP_HOME, 'renders', 'packs.json'),
-  removedFile: () => path.join(APP_HOME, 'settings', 'removed-builtins.json'),
-  async removed() {
-    try {
-      const parsed = JSON.parse(await fs.promises.readFile(this.removedFile(), 'utf8'));
-      return Array.isArray(parsed) ? parsed.filter(p => typeof p === 'string') : [];
-    } catch { return []; }
-  },
-  async writeRemoved(list) {
-    const file = this.removedFile();
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    await fs.promises.writeFile(file + '.tmp', JSON.stringify(list, null, 2), 'utf8');
-    await fs.promises.rename(file + '.tmp', file);
-  },
+  file: () => path.join(uiSettings.directory, '..', 'renders', 'packs.json'),
   async read() {
     try {
       const parsed = JSON.parse(await fs.promises.readFile(this.file(), 'utf8'));
@@ -850,26 +824,10 @@ const packStore = {
 ipcMain.handle('packs:list', () => packStore.read());
 
 ipcMain.handle('packs:import', async (_e, file) => {
-  const name = path.basename(file);
-  if (path.resolve(file) === path.resolve(APP_HOME, 'assets', 'builtin', name)) {
-    await packStore.writeRemoved((await packStore.removed()).filter(p => p !== name));
-    return packStore.read();
-  }
   const list = await packStore.read();
   if (!list.includes(file)) list.push(file);
   await packStore.write(list);
   return list;
-});
-
-ipcMain.handle('packs:removeBuiltin', async (_e, name) => {
-  if (typeof name !== 'string' || path.basename(name) !== name || !name.toLowerCase().endsWith('.zip')) {
-    throw new Error('无法删除这个内置材质包');
-  }
-  const file = path.join(APP_HOME, 'assets', 'builtin', name);
-  if (!(await fs.promises.stat(file)).isFile()) throw new Error('内置材质包不存在');
-  const removed = await packStore.removed();
-  if (!removed.includes(name)) removed.push(name);
-  await packStore.writeRemoved(removed);
 });
 
 ipcMain.handle('packs:remove', async (_e, path) => {
@@ -917,60 +875,37 @@ handleEngine('engine:setVersionMapping', async (client, _event, request = {}) =>
 });
 
 ipcMain.handle('mc:inspect', async (_event, options = {}) => {
-  const settings = await uiSettings.read();
-  const targetDir = typeof options?.dir === 'string' && options.dir.trim() ? options.dir.trim() : settings.linkedMcDir;
-  if (!targetDir) {
-    linkedMcInfo = null;
-    return { linked: false, info: null, useLinkedMcJarAssets: settings.useLinkedMcJarAssets };
-  }
+  const { linkedMcDir } = await uiSettings.read();
+  if (!linkedMcDir) return { linked: false };
   try {
-    const info = await inspectMcFolder(targetDir);
-    linkedMcInfo = info;
-    if (engine?.isRunning() && engine.resourcesLoaded) {
-      await engine.call('setVersionMapping', await buildVersionMappingPayload()).catch(() => {});
-    }
-    return { linked: true, info, useLinkedMcJarAssets: settings.useLinkedMcJarAssets };
+    const info = options.force ? await inspectMcFolder(linkedMcDir) : await ensureLinkedMcInfo();
+    if (!info) throw Error('客户端 JAR 不可用，请重新选择游戏实例。');
+    return { linked: true, info };
   } catch (err) {
-    linkedMcInfo = null;
-    return { linked: false, error: err?.message || String(err), failedDir: targetDir, info: null, useLinkedMcJarAssets: settings.useLinkedMcJarAssets };
+    return { linked: false, error: err.message, failedDir: linkedMcDir };
   }
 });
 
 ipcMain.handle('mc:chooseDir', async () => {
   const cur = (await uiSettings.read()).linkedMcDir;
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择 Minecraft 版本文件夹（需包含 resourcepacks 目录）',
+    title: '选择 Minecraft Java 游戏实例或版本目录',
     properties: ['openDirectory'],
     ...(cur && fs.existsSync(cur) ? { defaultPath: cur } : {}),
   });
   if (res.canceled || !res.filePaths.length) return { canceled: true };
-  const dir = path.resolve(res.filePaths[0]);
-  const info = await inspectMcFolder(dir);
-  linkedMcInfo = info;
-  await uiSettings.save({ linkedMcDir: info.root });
-  let updatedSchematic = null;
-  if (engine?.isRunning() && engine.resourcesLoaded) {
-    const mappingRes = await engine.call('setVersionMapping', await buildVersionMappingPayload()).catch(() => null);
-    if (mappingRes && mappingRes.path) updatedSchematic = mappingRes;
-  }
-  return { canceled: false, info, updatedSchematic };
+  return { canceled: false, dir: res.filePaths[0] };
 });
 
-ipcMain.handle('mc:unlink', async () => {
-  const prev = await uiSettings.read();
-  const hadJar = prev.useLinkedMcJarAssets === true;
+handleEngine('mc:unlink', async client => {
+  await Promise.all([sceneTransfer.close(), selectionTransfer.close()]);
+  await client.call('unloadResources', {});
+  client.resourcesLoaded = false;
+  client.activeResources = null;
+  openedSchematic = null;
+  await uiSettings.save({ linkedMcDir: '' });
   linkedMcInfo = null;
-  await uiSettings.save({ linkedMcDir: '', useLinkedMcJarAssets: false });
-  if (engine?.isRunning() && engine.resourcesLoaded) {
-    await engine.call('setVersionMapping', await buildVersionMappingPayload()).catch(() => {});
-  }
-  return { unlinked: true, reloadNeeded: hadJar };
-});
-
-ipcMain.handle('mc:setUseJarAssets', async (_event, enabled) => {
-  const next = enabled === true;
-  await uiSettings.save({ useLinkedMcJarAssets: next });
-  return { useLinkedMcJarAssets: next };
+  await backgroundExports.resetWorker();
 });
 
 ipcMain.handle('mc:syncPacks', async (_event, { paths = [], mode = 'merge' } = {}) => {
@@ -1068,9 +1003,12 @@ ipcMain.handle('updater:openExternal', async (_e, url) => {
   return { ok: true };
 });
 ipcMain.handle('updater:applyAndRestart', async () => {
-  const launcher = path.join(APP_HOME, '投影预览.exe');
-  if (!fs.existsSync(launcher)) {
-    throw Error('未找到安装目录启动器：' + launcher);
+  // 增量补丁只替换程序代码，旧安装仍保留原名启动器。
+  const launcher = ['投影渲染.exe', '投影预览.exe']
+    .map(name => path.join(APP_HOME, name))
+    .find(file => fs.existsSync(file));
+  if (!launcher) {
+    throw Error('未找到安装目录启动器：' + APP_HOME);
   }
   if (!appUpdater.snapshot().pending) {
     throw Error('当前没有待应用的更新补丁');
@@ -1140,10 +1078,45 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('before-quit', event => {
+app.on('before-quit', requestShutdown);
+
+async function confirmDiscardOnExit(error) {
+  diagnostic('exit commit failed: ' + (error.stack || error.message));
+  const options = {
+    type: 'error',
+    buttons: ['返回编辑', '放弃修改并退出'],
+    defaultId: 0,
+    cancelId: 0,
+    message: '无法保存投影修改到临时副本',
+    detail: error.message + '\n请返回编辑并导出投影，或解决问题后重新退出。',
+  };
+  try {
+    const choice = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    return choice.response === 1;
+  } catch (dialogError) {
+    diagnostic('exit dialog failed: ' + dialogError.message);
+    return false;
+  }
+}
+
+function requestShutdown(event) {
   if(!gotSingleInstanceLock||shutdownComplete)return;
   event.preventDefault();
-  if(!shutdownPromise)shutdownPromise=(async()=>{
+  if (shutdownPromise) return;
+  shutdownPromise = (async () => {
+    if (renderStopPromise) await renderStopPromise.catch(() => {});
+    try {
+      // 提交排在在途修改之后，成功前保持预览和后台导出可用。
+      if (engine?.isRunning()) await engine.call('commitEdits', {});
+    } catch (error) {
+      if (!await confirmDiscardOnExit(error)) {
+        pendingPostQuitLaunch = null;
+        shutdownPromise = null;
+        return;
+      }
+    }
     try {
       await sceneTransfer.close();
       await selectionTransfer.close();
@@ -1154,9 +1127,6 @@ app.on('before-quit', event => {
       }
       gpuGifSpools.clear();
       await backgroundExports.close();
-      if(renderStopPromise)await renderStopPromise.catch(()=>{});
-      // 提交排在在途修改之后，不依赖界面是否已收到修改回复。
-      if(engine?.isRunning()&&!renderStopPromise)await engine.call('commitEdits',{});
       if(engine)await engine.stop();
       await uiSettings.queue;
       if((await uiSettings.read()).clearCacheOnExit){await clearRenderingCache(APP_HOME);diagnostic('render cache cleared on exit');}
@@ -1178,4 +1148,4 @@ app.on('before-quit', event => {
       shutdownComplete=true;app.quit();
     }
   })();
-});
+}

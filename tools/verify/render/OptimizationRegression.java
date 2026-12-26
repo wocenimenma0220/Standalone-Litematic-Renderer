@@ -58,7 +58,7 @@ public final class OptimizationRegression {
         try{GifWriter.writeFrames(streamed,3,5,tick->{if(tick==1)throw new Exception("test failure");return frames.get(tick);});}catch(Exception expected){failed=true;}
         check(failed&&Arrays.equals(before,Files.readAllBytes(streamed)),"failed export replaced previous GIF");
         Path root=Path.of(args[0]).toAbsolutePath();
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var baker=new ModelBaker(resources,BlockRegistry.load(resources));var font=baker.fontRenderer();
             check(font==baker.fontRenderer(),"font not cached in resource session");
             var first=font.signPanel(List.of("中文 English","同一告示牌"),0xffffff,true,false);

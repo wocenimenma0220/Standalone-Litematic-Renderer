@@ -20,6 +20,18 @@ disk.set('side',JSON.stringify({version:999,view:'side'}));assert.equal(restart(
 disk.set('side',JSON.stringify({version:3,view:'top'}));assert.equal(restart().load('side'),null);
 disk.set('top',JSON.stringify({version:3,view:'top',cells:['chest']}));assert.equal(restart().load('top').cells[0],'chest');
 assert.equal(restart().load('missing'),null);
+for(const source of ['broken', JSON.stringify({version:4,view:'side',cells:['valuable']})]){
+  disk.set('side',source);
+  const session=restart();
+  assert.equal(session.load('side'),null);
+  session.save(true,true);
+  session.save(true);
+  assert.equal(disk.get('side'),source,'关闭和自动保存均不得覆盖恢复失败的暂存');
+  session.allowOverwrite('side');
+  session.save(true);
+  assert.equal(JSON.parse(disk.get('side')).version,3);
+}
 const denied=persistence({capture:()=>({cells:[1]}),view:()=> 'side',viewport:()=>({}),read:()=>{throw Error('denied');},write:()=>{throw Error('quota');},onError:(error,operation)=>failures.push(operation||'write')});
-assert.equal(denied.load('side'),null);denied.save(true);assert.deepEqual(denied.load('side').cells,[1]);assert.equal(failures.at(-1),'write');
+assert.equal(denied.load('side'),null);denied.save(true);assert.deepEqual(denied.load('side').cells,[1]);assert.equal(failures.at(-1),'read');
+denied.allowOverwrite('side');denied.save(true);assert.equal(failures.at(-1),'write');
 console.log('PASS: 缩放快照复用、历史预算、重启恢复、视图隔离、损坏与版本校验、读写失败保留内存');

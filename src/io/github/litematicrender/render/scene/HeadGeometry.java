@@ -12,7 +12,7 @@ public final class HeadGeometry {
         emit(mesh,baker,state,x,y,z,light,skin,true);
     }
     public static void emit(SceneMesh mesh,ModelBaker baker,BlockState state,int x,int y,int z,float[] light,SkinResolver.Skin skin,boolean lightingEnabled) {
-        var model = baker.bake(new ModelBaker.Variant("minecraft:block/litematicrender_steve_head", 0, 0, 0, false));
+        var model = baker.playerHead();
         String facing = state.getValue("facing");
         float angle, offsetX = 0, offsetY = 0, offsetZ = 0;
         if (facing != null) {

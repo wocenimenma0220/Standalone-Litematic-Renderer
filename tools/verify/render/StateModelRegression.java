@@ -117,7 +117,7 @@ public final class StateModelRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath();output=Path.of(args[1]).toAbsolutePath();Files.createDirectories(output);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             registry=BlockRegistry.load(resources);baker=new ModelBaker(resources,registry);colors=new Colormaps();colors.load(resources);atlas=SpriteAtlas.load(resources,"blocks");
             pistons();heads();minecarts();check(RenderDiagnostics.snapshot().isEmpty(),"unresolved model resources: "+RenderDiagnostics.snapshot());
         }

@@ -17,7 +17,7 @@ public final class SelectionBoundaryRegression {
     }
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args[0]),out=root.resolve("tools/verify/selection-output");Files.createDirectories(out);System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var colors=new Colormaps();colors.load(resources);
             var palette=List.of(VisualFixRegression.state("air"),VisualFixRegression.state("stone"));int[] cells=new int[125];Arrays.fill(cells,1);
             Path file=VisualFixRegression.write(out.resolve("solid.litematic"),5,5,5,palette,cells);var schematic=LitematicaSchematic.load(file);schematic.materialize(registry);var builder=source(schematic,registry,baker,colors,atlas,new int[]{0,0,0});

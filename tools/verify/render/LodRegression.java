@@ -50,7 +50,7 @@ public final class LodRegression {
         Path root=Path.of(args[0]).toAbsolutePath(),out=Path.of(args[1]).toAbsolutePath();Files.createDirectories(out);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
         Path small=fixture(out.resolve("small.litematic"),false),dense=fixture(out.resolve("dense.litematic"),true);
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             var schematic=LitematicaSchematic.load(small);schematic.materialize(registry);
             var full=builder(schematic,registry,baker,colors,atlas,true).build();MeshExporter.write(full,atlas,out.resolve("legacy.bin"));atlas.stitched.writePng(out.resolve("atlas.png"));

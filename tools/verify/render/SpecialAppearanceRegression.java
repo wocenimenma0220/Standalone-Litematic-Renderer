@@ -40,7 +40,7 @@ public final class SpecialAppearanceRegression {
     }
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args[0]).toAbsolutePath();out=root.resolve("tools/verify/lod-output/appearances");Files.createDirectories(out);System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             registry=BlockRegistry.load(resources);baker=new ModelBaker(resources,registry);colors=new Colormaps();colors.load(resources);atlas=SpriteAtlas.load(resources,"blocks");
             Fixture banners=new Fixture("banners",64,6,12);String[] dyes={"white","orange","magenta","light_blue","yellow","lime","pink","gray","light_gray","cyan","purple","blue","brown","green","red","black"};
             for(int i=0;i<16;i++){banners.put(2+i*3,0,3,dyes[i]+"_banner","rotation",String.valueOf(i));banners.tag(2+i*3,0,3,patterns(i%2!=0));}

@@ -12,10 +12,10 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("投影预览 安装程序")]
-[assembly: AssemblyProduct("投影预览")]
+[assembly: AssemblyTitle("投影渲染 安装程序")]
+[assembly: AssemblyProduct("投影渲染")]
 [assembly: AssemblyCompany("LiteKinda")]
-[assembly: AssemblyDescription("Minecraft 投影预览 Windows 安装向导")]
+[assembly: AssemblyDescription("Minecraft 投影渲染 Windows 安装向导")]
 
 internal static class SetupProgram
 {
@@ -168,7 +168,7 @@ internal static class SetupProgram
         bool associateFiles = true;
         bool launchAfter = true;
         bool explicitDir = false;
-        string targetDir = DefaultInstallDir();
+        string targetDir = null;
         string regRoot = "";
 
         for (int i = 0; i < args.Length; i++)
@@ -198,12 +198,13 @@ internal static class SetupProgram
             string installRoot = Path.GetDirectoryName(selfExe);
             if (!silent && args.Length == 0 && !File.Exists(Path.Combine(installRoot, "install-manifest.json")))
             {
-                MessageBox.Show("此安装程序未包含安装包数据，无法单独安装。", "投影预览", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("此安装程序未包含安装包数据，无法单独安装。", "投影渲染", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
             return RunUninstall(installRoot, silent, desktopShortcut || startMenuShortcut, regPaths);
         }
 
+        if (!explicitDir) targetDir = DefaultInstallDir(regPaths);
         if (silent)
         {
             try
@@ -219,9 +220,9 @@ internal static class SetupProgram
                     RegPaths = regPaths,
                 };
                 PerformInstall(opts, null);
-                if (launchAfter && File.Exists(Path.Combine(targetDir, "投影预览.exe")))
+                if (launchAfter && File.Exists(Path.Combine(targetDir, "投影渲染.exe")))
                 {
-                    Process.Start(new ProcessStartInfo(Path.Combine(targetDir, "投影预览.exe")) { WorkingDirectory = targetDir });
+                    Process.Start(new ProcessStartInfo(Path.Combine(targetDir, "投影渲染.exe")) { WorkingDirectory = targetDir });
                 }
                 return 0;
             }
@@ -238,9 +239,19 @@ internal static class SetupProgram
         return 0;
     }
 
-    private static string DefaultInstallDir()
+    private static string DefaultInstallDir(RegPaths paths)
     {
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\投影预览");
+        // 升级时复用已注册的安装目录，保留旧版本的游戏联动和个人设置。
+        using (RegistryKey key = Registry.CurrentUser.OpenSubKey(paths.UninstallSubKey))
+        {
+            string root = key == null ? "" : NormalizePath(Convert.ToString(key.GetValue("InstallLocation")));
+            if (root.Length > 0 && File.Exists(Path.Combine(root, "install-manifest.json")) &&
+                (File.Exists(Path.Combine(root, "投影渲染.exe")) || File.Exists(Path.Combine(root, "投影预览.exe"))))
+            {
+                return root;
+            }
+        }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\投影渲染");
     }
 
     private sealed class InstallOptions
@@ -346,7 +357,7 @@ internal static class SetupProgram
     private static void StopProcessesUnderDir(string dir)
     {
         string prefix = dir.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        foreach (string procName in new[] { "投影预览", "electron", "java" })
+        foreach (string procName in new[] { "投影渲染", "投影预览", "electron", "java" })
         {
             try
             {
@@ -417,7 +428,7 @@ internal static class SetupProgram
         }
 
         // Write clean stub EXE (header .. payloadOffset) as uninstaller executable
-        string uninstallerExe = Path.Combine(destRoot, "卸载投影预览.exe");
+        string uninstallerExe = Path.Combine(destRoot, "卸载投影渲染.exe");
         using (FileStream src = File.OpenRead(opts.SelfExe))
         using (FileStream dst = File.Create(uninstallerExe))
         {
@@ -463,24 +474,27 @@ internal static class SetupProgram
     private static void RegisterInstallIntegration(string destRoot, string uninstallerExe, string displayVersion,
         long estimatedKb, bool desktopShortcut, bool startMenuShortcut, bool associateFiles, RegPaths paths)
     {
-        string appExe = Path.Combine(destRoot, "投影预览.exe");
+        string appExe = Path.Combine(destRoot, "投影渲染.exe");
         if (paths.IsRealSystem && desktopShortcut)
         {
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            CreateShortcut(Path.Combine(desktop, "投影预览.lnk"), appExe, destRoot, "Minecraft Litematica 投影查看与导出");
+            CreateShortcut(Path.Combine(desktop, "投影渲染.lnk"), appExe, destRoot, "Minecraft Litematica 投影查看与导出");
         }
         if (paths.IsRealSystem && startMenuShortcut)
         {
-            string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "投影预览");
+            string programs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "投影渲染");
             Directory.CreateDirectory(programs);
-            CreateShortcut(Path.Combine(programs, "投影预览.lnk"), appExe, destRoot, "Minecraft Litematica 投影查看与导出");
-            CreateShortcut(Path.Combine(programs, "卸载 投影预览.lnk"), uninstallerExe, destRoot, "卸载 投影预览", "--uninstall");
+            CreateShortcut(Path.Combine(programs, "投影渲染.lnk"), appExe, destRoot, "Minecraft Litematica 投影查看与导出");
+            CreateShortcut(Path.Combine(programs, "卸载 投影渲染.lnk"), uninstallerExe, destRoot, "卸载 投影渲染", "--uninstall");
         }
         if (associateFiles)
         {
             RegisterFileAssociations(paths, appExe);
+            RemoveAppRegistration(paths, destRoot, "投影预览");
         }
         RegisterUninstallEntry(paths, destRoot, appExe, uninstallerExe, displayVersion, estimatedKb);
+        if (paths.IsRealSystem)
+            RemoveOwnedShortcuts(destRoot, "投影预览", desktopShortcut, startMenuShortcut);
     }
 
     private static void CreateShortcut(string lnkPath, string targetExe, string workingDir, string description, string arguments = "")
@@ -533,7 +547,7 @@ internal static class SetupProgram
         string version = string.IsNullOrWhiteSpace(displayVersion) ? SetupMeta.Display : displayVersion;
         using (RegistryKey key = Registry.CurrentUser.CreateSubKey(paths.UninstallSubKey))
         {
-            key.SetValue("DisplayName", "投影预览");
+            key.SetValue("DisplayName", "投影渲染");
             key.SetValue("DisplayVersion", version);
             key.SetValue("Publisher", "LiteKinda");
             key.SetValue("DisplayIcon", appExe + ",0");
@@ -556,13 +570,13 @@ internal static class SetupProgram
             using (RegistryKey icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + appExe + "\",0");
             using (RegistryKey openKey = prog.CreateSubKey(@"shell\open"))
             {
-                openKey.SetValue("FriendlyAppName", "投影预览");
+                openKey.SetValue("FriendlyAppName", "投影渲染");
                 using (RegistryKey cmd = openKey.CreateSubKey("command")) cmd.SetValue("", "\"" + appExe + "\" \"%1\"");
             }
         }
-        using (RegistryKey appReg = Registry.CurrentUser.CreateSubKey(paths.ClassesRoot + @"\Applications\投影预览.exe"))
+        using (RegistryKey appReg = Registry.CurrentUser.CreateSubKey(paths.ClassesRoot + @"\Applications\投影渲染.exe"))
         {
-            appReg.SetValue("FriendlyAppName", "投影预览");
+            appReg.SetValue("FriendlyAppName", "投影渲染");
             using (RegistryKey icon = appReg.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + appExe + "\",0");
             using (RegistryKey cmd = appReg.CreateSubKey(@"shell\open\command")) cmd.SetValue("", "\"" + appExe + "\" \"%1\"");
             using (RegistryKey sup = appReg.CreateSubKey("SupportedTypes"))
@@ -572,7 +586,7 @@ internal static class SetupProgram
         }
         using (RegistryKey cap = Registry.CurrentUser.CreateSubKey(paths.CapabilitiesSubKey))
         {
-            cap.SetValue("ApplicationName", "投影预览");
+            cap.SetValue("ApplicationName", "投影渲染");
             cap.SetValue("ApplicationDescription", "Minecraft Litematica 投影三维预览、双视角展示图导出与微时序实验工具");
             using (RegistryKey fa = cap.CreateSubKey("FileAssociations"))
             {
@@ -598,16 +612,16 @@ internal static class SetupProgram
         bool desktopShortcut, bool startMenuShortcut, bool associateFiles, RegPaths paths)
     {
         string normalizedRoot = NormalizePath(installRoot);
-        string appExe = Path.Combine(normalizedRoot, "投影预览.exe");
+        string appExe = Path.Combine(normalizedRoot, "投影渲染.exe");
         if (string.IsNullOrEmpty(normalizedRoot) || !File.Exists(appExe))
         {
-            string msg = "未在指定目录找到「投影预览.exe」，无法修复系统注册：\r\n" + installRoot;
-            if (!silent) MessageBox.Show(msg, "投影预览 — 修复失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            string msg = "未在指定目录找到「投影渲染.exe」，无法修复系统注册：\r\n" + installRoot;
+            if (!silent) MessageBox.Show(msg, "投影渲染 — 修复失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             else Console.Error.WriteLine(msg);
             return 1;
         }
 
-        string uninstallerExe = Path.Combine(normalizedRoot, "卸载投影预览.exe");
+        string uninstallerExe = Path.Combine(normalizedRoot, "卸载投影渲染.exe");
         if (!File.Exists(uninstallerExe) && slice.HasPayload)
         {
             using (FileStream src = File.OpenRead(selfExe))
@@ -651,7 +665,7 @@ internal static class SetupProgram
 
         if (!silent)
         {
-            MessageBox.Show("已修复「投影预览」的应用注册、默认文件关联与快捷方式。", "修复完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("已修复「投影渲染」的应用注册、默认文件关联与快捷方式。", "修复完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         return 0;
     }
@@ -668,13 +682,44 @@ internal static class SetupProgram
         catch (Exception) { return ""; }
     }
 
+    private static void RemoveAppRegistration(RegPaths paths, string installRoot, string name)
+    {
+        string appKey = paths.ClassesRoot + @"\Applications\" + name + ".exe";
+        string command = ReadRegistryDefaultValue(appKey + @"\shell\open\command");
+        if (!PathsEqual(ExtractExeFromCommand(command), Path.Combine(installRoot, name + ".exe"))) return;
+        try { Registry.CurrentUser.DeleteSubKeyTree(appKey, false); } catch (Exception) { }
+    }
+
+    private static void RemoveOwnedShortcuts(string installRoot, string name, bool desktop, bool startMenu)
+    {
+        try
+        {
+            string appExe = Path.Combine(installRoot, name + ".exe");
+            if (desktop)
+            {
+                string link = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), name + ".lnk");
+                if (PathsEqual(GetShortcutTargetPath(link), appExe)) File.Delete(link);
+            }
+            if (!startMenu) return;
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), name);
+            string startLink = Path.Combine(folder, name + ".lnk");
+            string uninstallLink = Path.Combine(folder, "卸载 " + name + ".lnk");
+            bool ownApp = PathsEqual(GetShortcutTargetPath(startLink), appExe);
+            bool ownUninstaller = PathsEqual(GetShortcutTargetPath(uninstallLink), Path.Combine(installRoot, "卸载" + name + ".exe"));
+            if (ownApp) File.Delete(startLink);
+            if (ownUninstaller) File.Delete(uninstallLink);
+            if ((ownApp || ownUninstaller) && Directory.GetFileSystemEntries(folder).Length == 0) Directory.Delete(folder);
+        }
+        catch (Exception) { }
+    }
+
     private static int RunUninstall(string installRoot, bool silent, bool removeShortcuts, RegPaths paths)
     {
         if (!silent)
         {
             DialogResult res = MessageBox.Show(
-                "确定要卸载「投影预览」吗？\r\n安装目录：" + installRoot,
-                "卸载 投影预览",
+                "确定要卸载「投影渲染」吗？\r\n安装目录：" + installRoot,
+                "卸载 投影渲染",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question);
             if (res != DialogResult.Yes) return 0;
@@ -745,30 +790,10 @@ internal static class SetupProgram
             if (paths.IsRealSystem) SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
         }
 
-        string appCmd = ReadRegistryDefaultValue(paths.ClassesRoot + @"\Applications\投影预览.exe\shell\open\command");
-        string appRegExe = ExtractExeFromCommand(appCmd);
-        if ((!string.IsNullOrEmpty(appRegExe) && IsPathUnderRoot(appRegExe, installRoot)) || (string.IsNullOrEmpty(appRegExe) && progOwned))
+        foreach (string name in new[] { "投影渲染", "投影预览" })
         {
-            try { Registry.CurrentUser.DeleteSubKeyTree(paths.ClassesRoot + @"\Applications\投影预览.exe", false); } catch (Exception) { }
-        }
-
-        if (paths.IsRealSystem && removeShortcuts)
-        {
-            try
-            {
-                string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "投影预览.lnk");
-                if (IsPathUnderRoot(GetShortcutTargetPath(desktopLnk), installRoot)) File.Delete(desktopLnk);
-
-                string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "投影预览");
-                string startAppLnk = Path.Combine(startDir, "投影预览.lnk");
-                string startUninstLnk = Path.Combine(startDir, "卸载 投影预览.lnk");
-                if (IsPathUnderRoot(GetShortcutTargetPath(startAppLnk), installRoot) ||
-                    IsPathUnderRoot(GetShortcutTargetPath(startUninstLnk), installRoot))
-                {
-                    if (Directory.Exists(startDir)) Directory.Delete(startDir, true);
-                }
-            }
-            catch (Exception) { }
+            RemoveAppRegistration(paths, installRoot, name);
+            if (paths.IsRealSystem && removeShortcuts) RemoveOwnedShortcuts(installRoot, name, true, true);
         }
 
         // Defer folder cleanup until after uninstaller exe exits cleanly
@@ -787,7 +812,7 @@ internal static class SetupProgram
 
         if (!silent)
         {
-            MessageBox.Show("「投影预览」已卸载完成。", "卸载完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show("「投影渲染」已卸载完成。", "卸载完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         return 0;
     }
@@ -813,7 +838,7 @@ internal static class SetupProgram
             _slice = slice;
             _regPaths = regPaths ?? new RegPaths("");
 
-            Text = "投影预览 " + SetupMeta.Display + " 安装向导";
+            Text = "投影渲染 " + SetupMeta.Display + " 安装向导";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -825,7 +850,7 @@ internal static class SetupProgram
 
             Label title = new Label
             {
-                Text = "投影预览 " + SetupMeta.Display,
+                Text = "投影渲染 " + SetupMeta.Display,
                 Font = new Font("Microsoft YaHei UI", 13F, FontStyle.Bold),
                 Location = new Point(20, 16),
                 AutoSize = true,
@@ -863,13 +888,14 @@ internal static class SetupProgram
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
                 {
                     fbd.SelectedPath = _dirBox.Text;
-                    fbd.Description = "选择「投影预览」安装目录";
+                    fbd.Description = "选择「投影渲染」安装目录";
                     if (fbd.ShowDialog(this) == DialogResult.OK)
                     {
                         string chosen = fbd.SelectedPath;
-                        if (!chosen.EndsWith("投影预览", StringComparison.OrdinalIgnoreCase))
+                        if (!chosen.EndsWith("投影渲染", StringComparison.OrdinalIgnoreCase) &&
+                            !File.Exists(Path.Combine(chosen, "install-manifest.json")))
                         {
-                            chosen = Path.Combine(chosen, "投影预览");
+                            chosen = Path.Combine(chosen, "投影渲染");
                         }
                         _dirBox.Text = chosen;
                     }
@@ -879,7 +905,7 @@ internal static class SetupProgram
             _chkDesktop = new CheckBox { Text = "创建桌面快捷方式", Checked = true, Location = new Point(22, 142), AutoSize = true };
             _chkStartMenu = new CheckBox { Text = "创建「开始」菜单快捷方式", Checked = true, Location = new Point(22, 168), AutoSize = true };
             _chkAssoc = new CheckBox { Text = "关联 .litematic / .nbt / .schem 文件（双击直接打开）", Checked = true, Location = new Point(22, 194), AutoSize = true };
-            _chkLaunch = new CheckBox { Text = "安装完成后立即启动 投影预览", Checked = true, Location = new Point(22, 220), AutoSize = true };
+            _chkLaunch = new CheckBox { Text = "安装完成后立即启动 投影渲染", Checked = true, Location = new Point(22, 220), AutoSize = true };
 
             _progress = new ProgressBar { Location = new Point(20, 254), Size = new Size(480, 18), Minimum = 0, Maximum = 100 };
             _status = new Label { Text = "准备就绪。", Location = new Point(20, 278), Size = new Size(340, 22), ForeColor = Color.FromArgb(165, 170, 180) };
@@ -945,12 +971,12 @@ internal static class SetupProgram
                 _status.Text = "安装完成！";
                 if (_chkLaunch.Checked)
                 {
-                    string exe = Path.Combine(targetDir, "投影预览.exe");
+                    string exe = Path.Combine(targetDir, "投影渲染.exe");
                     if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = targetDir });
                 }
                 else
                 {
-                    MessageBox.Show(this, "安装成功！可从桌面或开始菜单启动「投影预览」。", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show(this, "安装成功！可从桌面或开始菜单启动「投影渲染」。", "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 Close();
             }

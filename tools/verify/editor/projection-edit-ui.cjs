@@ -30,7 +30,7 @@ app.once('browser-window-created',(_event,win)=>{win.webContents.setBackgroundTh
   setFly(true);pauseFlyLook();state.flyPos=[.5,.5,2.5];state.flyYaw=0;state.flyPitch=0;drawView();
   await window.projectionEditor.interact(2,{});await ready();hit=await window.engine.editPick({origin:[.5,.5,2.5],direction:[0,0,-1],maximum:10});check(hit.states.triggered==='false','fly debug failed');check(state.fly&&state.flyPos[2]===2.5,'edit moved fly camera');
   const exported=await window.projectionEditor.export();check(exported.author==='LiteKinda','export author wrong');
-  setFly(false);state.selection.renderEnabled=false;selectionChanged();await window.projectionEditor.toggle(false);await window.appUi.setKeybindings({...shortcutBindings,edit:['KeyJ']});setShortcutBindings({...shortcutBindings,edit:['KeyJ']});window.projectionEditor.refreshHints();check($('menuEditProjection').textContent.includes('J'),'custom key hint failed');
+  setFly(false);state.selection.renderEnabled=false;selectionChanged();await window.projectionEditor.toggle(false);await window.appUi.setKeybindings({...shortcutBindings,edit:['KeyJ']});setShortcutBindings({...shortcutBindings,edit:['KeyJ']});window.projectionEditor.refreshHints();check($('menuEditProjection').title.includes('J'),'custom key hint failed');
   window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyJ',key:'j',bubbles:true,cancelable:true}));check(window.projectionEditor.enabled,'custom key toggle failed');
   $('projectionSearch').value='';$('projectionSearch').dispatchEvent(new Event('input'));return{pass:true,quads:state.view.quadCount,exportPath:exported.path};
  })()`);

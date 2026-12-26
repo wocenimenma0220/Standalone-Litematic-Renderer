@@ -58,7 +58,7 @@ public final class GrassAndVersionRegression {
     }
 
     private static void verifyGrassAndOverview(Path root, Path out) throws Exception {
-        try (ResourceManager resources = CliRenderer.openResources(root.resolve("assets/vanilla"), root)) {
+        try (ResourceManager resources = CliRenderer.openResources(io.github.litematicrender.resource.GameResources.clientJar(root), root)) {
             var registry = BlockRegistry.load(resources);
             var baker = new ModelBaker(resources, registry);
             var colors = new Colormaps();
@@ -97,7 +97,7 @@ public final class GrassAndVersionRegression {
         Path customPack = out.resolve("custom-colormap-pack");
         writeColormap(customPack.resolve("assets/minecraft/textures/colormap/grass.png"), 0xFF22CC66);
         writeColormap(customPack.resolve("assets/minecraft/textures/colormap/foliage.png"), 0xFF11AA55);
-        try (ResourceManager resources = CliRenderer.openResources(root.resolve("assets/vanilla"), root)) {
+        try (ResourceManager resources = CliRenderer.openResources(io.github.litematicrender.resource.GameResources.clientJar(root), root)) {
             resources.importPack(customPack);
             var registry = BlockRegistry.load(resources);
             var baker = new ModelBaker(resources, registry);
@@ -130,7 +130,7 @@ public final class GrassAndVersionRegression {
     }
 
     private static void verifyLegacyAndMissing(Path root, Path out) throws Exception {
-        try (ResourceManager resources = CliRenderer.openResources(root.resolve("assets/vanilla"), root)) {
+        try (ResourceManager resources = CliRenderer.openResources(io.github.litematicrender.resource.GameResources.clientJar(root), root)) {
             var registry = BlockRegistry.load(resources);
             var baker = new ModelBaker(resources, registry);
             var colors = new Colormaps();

@@ -35,7 +35,7 @@ public final class ResourceManager implements AutoCloseable {
         return pack;
     }
 
-    /** 内置包加载失败时返回原因，不阻止其他资源加载。 */
+    /** 导入包加载失败时记录原因，不阻止其他资源加载。 */
     public void importPackUnchecked(Path path) {
         try {
             this.importPack(path);

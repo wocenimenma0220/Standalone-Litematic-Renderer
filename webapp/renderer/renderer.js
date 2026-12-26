@@ -3,13 +3,13 @@
 /** 预览界面通过预加载桥调用 Java；相机变化留在 GPU，导出按所选分辨率重新渲染。拖动旋转参考 quickcraft，俯仰限制为 ±85 度，缩放采用指数变化。 */
 
 const $ = (id) => document.getElementById(id);
-document.title=AppVersion.title;
-document.querySelector('.appname').textContent='投影预览';
+document.title = '投影渲染';
+document.querySelector('.appname').textContent='投影渲染';
 const appVersionBadge=$('appVersionBadge');
 if(appVersionBadge)appVersionBadge.textContent=AppVersion.display.toUpperCase();
 function entitySummary(report){
   if(!report?.saved)return '';
-  return ` · 实体 ${report.rendered} / ${report.saved}`+(report.unsupported?` · ${report.unsupported} 个实体暂未显示`:'');
+  return `  实体 ${report.rendered} / ${report.saved}`+(report.unsupported?`  ${report.unsupported} 个实体暂未显示`:'');
 }
 
 const els = {
@@ -69,7 +69,6 @@ const els = {
   fullscreen: $('btnFullscreen'),
   welcome: $('welcomeDialog'),
   welcomeClose: $('welcomeClose'),
-  welcomeNever: $('welcomeNever'),
   authorLink: $('authorLink'),
   welcomeError: $('welcomeError'),
   inspector: $('blockInspector'), inspectClose: $('inspectClose'), inspectName: $('inspectName'),
@@ -97,6 +96,9 @@ const state = {
   stopping: false, stopped: false, fileOpening: false, engineNeedsOpen: false,
   zoom: 1,
   packs: [],
+  resourcesLoaded: false,
+  defaultGameVersion: '',
+  clientJar: '',
   /** GPU 预览就绪后，相机变化不再调用 JVM。 */
   view: null,
   viewReady: false,
@@ -109,7 +111,6 @@ const state = {
   sheetCopyClipboard: true,
   sheetStyle: null,
   sheetAssets: {},
-  defaultGameVersion: '',
   lastSheet: null,
   lodPreview: true, largeProjection:false,projectionMode:'auto',
   geometryBudgetMB:256,
@@ -142,6 +143,7 @@ function log(message, cls) {
   const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
   line.textContent = `[${t}] ${message}`;
   els.log.appendChild(line);
+  if (cls === 'err' && $('debugConsole').classList.contains('hidden')) workspace.showError(message);
   els.log.scrollTop = els.log.scrollHeight;
   while (els.log.childElementCount > 300) els.log.removeChild(els.log.firstChild);
 }
@@ -164,6 +166,7 @@ function updateButtons() {
   const busy=state.rendering||state.scenePreparing||state.stopping;
   const ready = !!state.file && !busy && !state.engineNeedsOpen;
   els.render.disabled = !state.file || busy;
+  if (els.sheetMode) els.sheetMode.disabled = busy || !!window.projectionEditor?.enabled;
   els.stopRender.disabled=state.stopping||!state.file||!(busy||state.viewReady||state.cpuPreviewReady||cpuPreviewRunning);
   els.stopRender.lastChild.textContent=state.stopping?' 停止中…':' 停止渲染';
   els.open.disabled=state.fileOpening||state.stopping;
@@ -187,14 +190,15 @@ function updateButtons() {
   els.preload.disabled=els.preloadMode.disabled||!state.viewReady||state.scenePreparing||state.preloadMode==='streaming';
   els.viewDistance.disabled=els.viewDistanceNumber.disabled=busy||state.previewBackend==='cpu';
   els.flyBtn.disabled = state.rendering || !state.viewReady || state.cpuPreview;
-  els.menuImportPack.disabled = busy||state.scenePreparing;
+  els.menuImportPack.disabled = $('menuImportPackFolder').disabled = busy || !state.resourcesLoaded;
   $('sceneCacheLimit').disabled=$('sceneCacheClear').disabled=busy||state.scenePreparing;
   updatePackButtons();
+  workspace.updateStatus();
 }
 
 
 function renderParams(width, height) {
-  const transparent = els.bgMode.value === 'checker' || els.transparent.checked;
+  const transparent = ['studio', 'checker'].includes(els.bgMode.value) || els.transparent.checked;
   const params = {
     rotation: Number(els.rotation.value),
     slant: Number(els.slant.value),
@@ -255,7 +259,7 @@ async function pumpCpuPreviews() {
         if(job.generation===state.previewGeneration&&state.cpuPreview) {
           els.preview.classList.remove('hidden');els.gl.classList.add('hidden');els.placeholder.classList.add('hidden');
           els.preview.style.transform='';els.preview.classList.toggle('upscaled',job.interactive);
-          els.stats.textContent=`CPU 预览 ${res.width}×${res.height} · 渲染 ${res.renderMillis} ms`;
+          els.stats.textContent=`CPU 预览 ${res.width}×${res.height}  渲染 ${res.renderMillis} ms`;
           state.cpuPreviewReady=true;lastCpuPreviewKey=job.params.force?null:job.key;applied=res;
         }
       }
@@ -294,7 +298,7 @@ function previewViewPriority(){
 }
 function updateProgressiveStatus(stats){
   if(!stats||state.scenePreparing||state.overview)return;
-  setStatus(stats.running?'模型准备完成，正在载入当前视角…':stats.budgetLimited?'已显示当前预算内的细节，可调整视角或提高缓存上限。':'3D 视图已就绪。',stats.running||stats.budgetLimited?'':'ok');
+  setStatus(stats.running?'模型准备完成，正在载入当前视角…':stats.budgetLimited?'已显示当前预算内的细节，可调整视角或提高缓存上限。':'就绪',stats.running||stats.budgetLimited?'':'ok');
 }
 function showPreviewStage(stage){
   const labels={resources:'正在准备材质资源…',skins:'正在准备玩家皮肤…',indexing:'正在整理投影数据…',lighting:'正在计算光照…',geometry:'正在生成方块与实体模型…',atlas:'正在整理材质贴图…',optimizing:'正在整理透明材质与遮挡关系…',cached:'正在读取已生成模型…',textures:'正在准备材质图片…',encoding:'正在整理模型数据…',transfer:'正在导入模型数据…',decoding:'正在解码材质贴图…',upload:'正在将模型与材质上传至显卡…'};
@@ -368,18 +372,18 @@ async function buildView(options = {}) {
           const bitmap=await createImageBitmap(atlasBlobFromPayload(detail),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
           if(generation!==gpuBuildGeneration){bitmap.close();return;}
           state.view.uploadAtlas(bitmap);bitmap.close();state.view.stream.beginProgressive(detail.meshTransfer.id,detail.sections);
-          if(detail.skins){const s=detail.skins;els.skinInfo.textContent=`皮肤：缓存 ${s.cached} · 新下载 ${s.downloaded} · 本地 ${s.local} · 默认 ${s.fallback}`;}
+          if(detail.skins){const s=detail.skins;els.skinInfo.textContent=`皮肤：缓存 ${s.cached}  新下载 ${s.downloaded}  本地 ${s.local}  默认 ${s.fallback}`;}
           state.livePreview=true;state.overview=false;live=true;drawView();
           log('开始逐块补充完整细节，保留尚未替换的总览。');
         }
         if(live){
           state.view.stream.appendProgressive(status.sections,status.committedBytes);sequence=status.next;
-          els.stats.textContent=`完整细节逐块载入 · 已生成 ${status.published.toLocaleString()} / ${status.total.toLocaleString()} 区块`;
+          els.stats.textContent=`完整细节逐块载入  已生成 ${status.published.toLocaleString()} / ${status.total.toLocaleString()} 区块`;
           setStatus(`正在补充完整细节：${status.published.toLocaleString()} / ${status.total.toLocaleString()} 区块`,'');
           if(status.hasFull&&sequence===status.total){
             const result=await window.engine.previewComplete(job.id);if(generation!==gpuBuildGeneration)return;
             state.view.stream.finishProgressive(result);
-            els.stats.textContent=`${result.quads.toLocaleString()} 面 · ${(result.meshBytes/1048576).toFixed(1)} MB · 完整模型已生成`+entitySummary(result.entities);
+            els.stats.textContent=`${result.quads.toLocaleString()} 面  ${(result.meshBytes/1048576).toFixed(1)} MB  完整模型已生成`+entitySummary(result.entities);
             log(`完整模型已生成：${result.quads.toLocaleString()} 面，准备 ${result.exportMillis} ms；保留已载入区块，继续补充当前视角。`,'ok');
             window.engine.previewDiagnostic(`detail generation complete: ${result.quads} faces, ${result.exportMillis} ms; GPU residents retained`).catch(()=>{});
             drawView();return;
@@ -418,7 +422,7 @@ async function buildView(options = {}) {
     setStatus('3D 视图失败：' + (err && err.message ? err.message : err), 'err');
 
     const stack = (err && err.stack ? err.stack : '').split('\n').slice(0, 4).join(' <- ');
-    document.title = '投影预览 · 3D 预览不可用';
+    document.title = '投影渲染  3D 预览不可用';
     state.cpuPreview=true;state.cpuPreviewReady=false;updatePreviewBackend();
     await requestPreview(false);
   } finally {
@@ -467,8 +471,8 @@ async function applyGpuScene(res,options={}) {
           isCurrent,
           onChange:stats=>{
             if(!isCurrent()||!state.view?.stream||state.cpuPreview)return;
-            els.streamInfo.textContent=(stats.progressive?`已生成 ${stats.publishedSections} / ${stats.totalExpected} 区块 · 当前细节 ${stats.detailResidents} 块 · `:state.overview?'总览 · 完整材质准备中 · ':'')+`已载入 ${stats.residentSections} / ${stats.requestedSections} 区块 · 几何 ${(stats.residentBytes/1048576).toFixed(1)} / ${(stats.budgetBytes/1048576).toFixed(0)} MB`+(stats.budgetLimited?' · 内存预算已满':'');
-            $('pageReadInfo').textContent=`读盘 ${(stats.bytesRead/1048576).toFixed(1)} MB · 解压 ${(stats.decodedBytes/1048576).toFixed(1)} MB · 读取临时 ${(stats.transferPeakBytes/1048576).toFixed(1)} / ${(stats.transferLimitBytes/1048576).toFixed(0)} MB`;
+            els.streamInfo.textContent=(stats.progressive?`已生成 ${stats.publishedSections} / ${stats.totalExpected} 区块  当前细节 ${stats.detailResidents} 块  `:state.overview?'总览  完整材质准备中  ':'')+`已载入 ${stats.residentSections} / ${stats.requestedSections} 区块  几何 ${(stats.residentBytes/1048576).toFixed(1)} / ${(stats.budgetBytes/1048576).toFixed(0)} MB`+(stats.budgetLimited?'  内存预算已满':'');
+            $('pageReadInfo').textContent=`读盘 ${(stats.bytesRead/1048576).toFixed(1)} MB  解压 ${(stats.decodedBytes/1048576).toFixed(1)} MB  读取临时 ${(stats.transferPeakBytes/1048576).toFixed(1)} / ${(stats.transferLimitBytes/1048576).toFixed(0)} MB`;
             updatePreloadInfo(stats);
             if(stats.progressive&&stats.detailResidents&&!state.firstDetailLoaded){state.firstDetailLoaded=true;log('首批材质区块已载入，正在补充其余区块。','ok');}
             updateProgressiveStatus(stats);
@@ -493,7 +497,7 @@ async function applyGpuScene(res,options={}) {
 
     if (res.skins) {
       const s = res.skins;
-      els.skinInfo.textContent = `皮肤：缓存 ${s.cached} · 新下载 ${s.downloaded} · 本地 ${s.local} · 默认 ${s.fallback}`;
+      els.skinInfo.textContent = `皮肤：缓存 ${s.cached}  新下载 ${s.downloaded}  本地 ${s.local}  默认 ${s.fallback}`;
     }
 
     els.gl.classList.remove('hidden');
@@ -501,11 +505,11 @@ async function applyGpuScene(res,options={}) {
     els.placeholder.classList.add('hidden');
     if (!options.preserveCamera) resetFlyToCenter();
     drawView();
-    if(!res.overview){if(state.view.stream)updateProgressiveStatus(state.view.stream.stats());else setStatus('3D 视图已就绪。','ok');}
+    if(!res.overview){if(state.view.stream)updateProgressiveStatus(state.view.stream.stats());else setStatus('就绪','ok');}
     if(!res.overview&&state.preloadMode!=='streaming')startPreload();else updatePreloadInfo();
     const mib = (res.meshBytes / 1048576).toFixed(1);
     const v = state.view;
-    els.stats.textContent = (res.overview?'总览 · 完整材质准备中 · ':'')+`${stats.quads.toLocaleString()} 面 · ${(stats.totalVertices / 1000).toFixed(0)}k 顶点 · ${mib} MB`+entitySummary(res.entities);
+    els.stats.textContent = (res.overview?'总览  完整材质准备中  ':'')+`${stats.quads.toLocaleString()} 面  ${(stats.totalVertices / 1000).toFixed(0)}k 顶点  ${mib} MB`+entitySummary(res.entities);
     els.stats.title=res.entities?.saved?`已显示 ${res.entities.rendered} 个指定类型实体；其他类型 ${res.entities.unsupported} 个，隐形 ${res.entities.invisible} 个。`:'';
     reportFraming();
     log(`${res.overview?'简化总览已生成':'模型数据已载入'}：${stats.quads.toLocaleString()} 面，${mib} MB，准备 ${res.exportMillis} ms`, 'ok');
@@ -574,7 +578,7 @@ function reportFraming() {
     + ` | buf=${(d.buf || []).join('x')} dpr=${d.dpr}`
     + ` | fit=${(v.fitScale || 0).toFixed(2)}`
     + ` | centre=(${pc[0].toFixed(2)},${pc[1].toFixed(2)})`;
-  document.title = state.info ? `${state.info.name} · 投影预览` : '投影预览';
+  document.title = state.info ? `${state.info.name} - 投影渲染` : '投影渲染';
 }
 /** 按背景选择返回 RGBA 清屏颜色，透明时返回空值。明亮背景便于检查玻璃和水的颜色，棋盘格用于辨认透明像素。 */
 function backdropColor() {
@@ -739,6 +743,7 @@ function syncAngleLabels() {
     const matched = window.ViewPresets.matchAngles(Number(els.rotation.value), Number(els.slant.value));
     els.viewPreset.value = matched ? matched.id : 'custom';
   }
+  workspace.drawAxes(yaw, pitch);
   const hudCamera = $('hudCamera');
   if (hudCamera) hudCamera.textContent = `Yaw: ${yaw}° | Pitch: ${pitch}° | Zoom: ${zoom}×`;
 }
@@ -777,7 +782,7 @@ let dragY = 0;
 let flyPress=null,hoverPoint=null;
 
 els.viewport.addEventListener('pointerdown', (e) => {
-  if(state.sheetMode||e.target.closest('.sheet-result-panel, .block-inspector, .projection-fly-hotbar, .viewport-hud-stack'))return;
+  if(state.sheetMode||e.target.closest('#startActions, .sheet-result-panel, .block-inspector, .projection-fly-hotbar, .viewport-hud-stack'))return;
   if(state.fly)return;
 
   if (e.button !== 0 && e.button !== 2) return;
@@ -919,13 +924,6 @@ function applyViewAngles(yawDeg, slantDeg) {
   else drawView();
 }
 
-document.querySelectorAll('[data-preset]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const p = window.ViewPresets?.find(btn.dataset.preset);
-    if (!p) return;
-    applyViewAngles(p.yaw, p.slant);
-  });
-});
 
 els.viewPreset?.addEventListener('change', () => {
   const p = window.ViewPresets?.find(els.viewPreset.value);
@@ -958,9 +956,10 @@ els.bg.addEventListener('change', () => {
 
 function applyBackdrop(resetExport = false) {
   const mode = els.bgMode.value;
-  // 棋盘格仅表示透明背景，不进入导出图片。
-  if (resetExport || mode === 'checker') els.transparent.checked = mode === 'checker';
-  els.transparent.disabled = mode === 'checker';
+  const transparent = mode === 'studio' || mode === 'checker';
+  if (resetExport || transparent) els.transparent.checked = transparent;
+  els.transparent.disabled = transparent;
+  els.viewport.classList.toggle('studio', mode === 'studio');
   els.bg.disabled = els.transparent.checked;
   els.viewport.style.background = '';
   els.viewport.classList.toggle('checker', mode === 'checker');
@@ -983,11 +982,11 @@ els.exportMode?.addEventListener('change', async () => {
   state.exportMode = mode;
   try {
     await window.appUi.setExportMode(mode);
-    log(mode === 'gpu' ? '导出模式已切换为：GPU 极速。' : '导出模式已切换为：CPU 精确。');
+    log(mode === 'gpu' ? '导出引擎已切换为：GPU 极速。' : '导出引擎已切换为：CPU 精确。');
   } catch (error) {
     state.exportMode = previous;
     els.exportMode.value = previous;
-    log('保存导出模式失败：' + error.message, 'err');
+    log('保存导出引擎失败：' + error.message, 'err');
   }
 });
 
@@ -1009,7 +1008,7 @@ function useBackground(background) {
   state.background = background.dataUrl ? background : null;
   els.bgMode.querySelector('option[value="image"]').disabled = !state.background;
   els.bgMode.value = background.mode;
-  els.importBackground.title = state.background ? `${background.name} · 点击更换，10 MB 以内` : 'PNG / JPG，10 MB 以内';
+  els.importBackground.title = state.background ? `${background.name}  点击更换，10 MB 以内` : 'PNG / JPG，10 MB 以内';
   applyBackdrop(true); drawView();
 }
 els.importBackground.addEventListener('click', async () => {
@@ -1022,11 +1021,12 @@ els.importBackground.addEventListener('click', async () => {
 });
 function updateFullscreen(fullscreen) {
   state.fullscreen = fullscreen;
-  els.fullscreen.textContent = `${fullscreen?'退出全屏':'全屏'} (${shortcutHint('fullscreen')})`;
+  els.fullscreen.querySelector('span').textContent = fullscreen ? '退出' : '全屏';
   els.fullscreen.setAttribute('aria-pressed', String(fullscreen));
   const studioFs = $('studioFullscreenBtn');
   if (studioFs) {
-    studioFs.textContent = `${fullscreen ? '退出全屏' : '全屏'} (${shortcutHint('fullscreen')})`;
+    studioFs.textContent = fullscreen ? '退出全屏' : '全屏';
+    studioFs.title = els.fullscreen.title;
     studioFs.setAttribute('aria-pressed', String(fullscreen));
   }
   const winMax = $('winMaximize');
@@ -1074,8 +1074,7 @@ function applySidebarCollapsed(collapsed) {
   state.sidebarCollapsed = collapsed;
   els.sidebarPanel.classList.toggle('collapsed', collapsed);
   els.sidebar.inert = collapsed;
-  const label = collapsed ? '展开左侧操作面板' : '收起左侧操作面板';
-  els.toggleSidebar.textContent = collapsed ? '›' : '‹';
+  const label = collapsed ? '展开属性面板' : '收起属性面板';
   els.toggleSidebar.title = label;
   els.toggleSidebar.setAttribute('aria-label', label);
   els.toggleSidebar.setAttribute('aria-expanded', String(!collapsed));
@@ -1095,12 +1094,16 @@ async function dismissWelcome(forever) {
   }
 }
 els.welcomeClose.addEventListener('click', () => dismissWelcome(false));
-els.welcomeNever.addEventListener('click', () => dismissWelcome(true));
+$('menuAbout').addEventListener('click', () => {
+  toggleFileMenu(false);
+  els.welcome.showModal();
+});
 els.authorLink.addEventListener('click', async event => {
   event.preventDefault();
   try { await window.appUi.openAuthorLink(); }
   catch (error) { log('打开网页失败：' + error.message, 'err'); }
 });
+workspace.initialize();
 window.__uiReady = (async () => {
   try {
     const settings = await window.appUi.settings();
@@ -1132,10 +1135,6 @@ window.__uiReady = (async () => {
     window.__initialUiSettings = settings;
     window.McVersionUi?.initFromSettings(settings);
     window.SheetStudioUi?.initFromSettings?.(settings);
-    if (settings.showWelcome) {
-      els.welcome.showModal();
-      els.welcome.focus({ preventScroll: true });
-    }
   } catch (error) { log('界面设置加载失败：' + error.message, 'err'); }
 })();
 
@@ -1143,7 +1142,7 @@ window.__uiReady = (async () => {
 /** 漫游按帧推进而非按键重复事件，保证持续移动平滑且不依赖系统按键重复速度。 */
 function updateFlyMouseHint() {
   els.flyMouseHint.classList.toggle('hidden',!state.fly);
-  els.flyMouseHint.textContent=state.flyLockPending?'正在锁定鼠标…':state.flyLookActive?`鼠标已锁定；${shortcutHint('close')} 释放鼠标并暂停视角。`:`鼠标已释放，视角暂停。点击预览区重新锁定；${shortcutHint('fly')} 退出漫游。`;
+  els.flyMouseHint.textContent = state.flyLookActive ? `${shortcutHint('close')} 释放鼠标` : '点击视口继续漫游';
   document.body.classList.toggle('mouse-look',state.fly&&state.flyLookActive);
   window.projectionEditor?.refreshVisibility();
 }
@@ -1202,7 +1201,7 @@ function setFly(on) {
   if (on) {
     resetFlyToCenter();
     document.body.classList.add('flying');
-    els.flyBtn.textContent = `退出漫游 (${shortcutHint('fly')})`;
+    els.flyBtn.textContent = '退出漫游';
     els.flyHint.classList.remove('hidden');
     resumeFlyLook();
     if (!state.animHandle) state.animHandle = requestAnimationFrame(flyTick);
@@ -1210,7 +1209,7 @@ function setFly(on) {
     pauseFlyLook();
     closeInspector();
     document.body.classList.remove('flying');
-    els.flyBtn.textContent = `进入漫游 (${shortcutHint('fly')})`;
+    els.flyBtn.textContent = '漫游';
     els.flyHint.classList.add('hidden');
     if (state.animHandle) {
       cancelAnimationFrame(state.animHandle);
@@ -1404,6 +1403,12 @@ window.addEventListener('drop',event=>{
 });
 
 async function loadFile(file) {
+  if (!state.resourcesLoaded) {
+    pendingOpen = file;
+    await window.__resourcesReady;
+    if (!state.resourcesLoaded) promptForInstance();
+    return;
+  }
   await window.projectionEditor?.settle();
   if(window.projectionEditor?.dirty)await window.projectionEditor.flush(false);
   const recovery=hasActiveRender()||state.stopping?stopRendering():Promise.resolve();
@@ -1411,6 +1416,7 @@ async function loadFile(file) {
   discardPreview();
   state.file=file;state.info=null;state.fileOpening=true;state.engineNeedsOpen=true;
   els.fileInfo.classList.add('hidden');
+  $('errorNotice').classList.add('hidden');
   $('fileVersionBanner')?.classList.add('hidden');
   els.placeholder.textContent='正在打开投影…';
   setStatus('正在打开投影…','');
@@ -1445,6 +1451,7 @@ async function loadFile(file) {
     if(opening!==fileOpenGeneration)return;
     log('打开失败：' + err.message, 'err');
     state.fileOpening=false;state.stopped=true;
+    setStatus('打开失败', 'err');
     els.placeholder.textContent='打开失败，请重新选择投影或点击「重新渲染」重试';
     setBusy(false);
   } finally {
@@ -1459,10 +1466,11 @@ els.inspectClose.addEventListener('click',()=>{closeInspector();resumeFlyLook();
 function dataText(value) { const text=JSON.stringify(value,null,2)||'';return text.length>24000?text.slice(0,24000)+'\n…':text; }
 function showInspection(result) {
   pauseFlyLook();
+  workspace.showPanel('view');
   state.inspectedBlock=result;
   els.inspectName.textContent=result.name;els.inspectId.textContent=result.id;
   els.inspectStateTitle.textContent=result.kind==='entity'?'实体状态':'方块状态';
-  els.inspectPosition.textContent=`${result.kind==='entity'?'实体 · ':''}投影坐标 ${result.position.map(v=>Number.isInteger(v)?v:Number(v.toFixed(3))).join(', ')} · 区域 ${result.region}`;
+  els.inspectPosition.textContent=`${result.kind==='entity'?'实体  ':''}投影坐标 ${result.position.map(v=>Number.isInteger(v)?v:Number(v.toFixed(3))).join(', ')}  区域 ${result.region}`;
   const labels={facing:'朝向',waterlogged:'含水',type:'形态',part:'部位',powered:'充能',power:'红石强度',lit:'点亮',open:'打开',attachment:'安装方式',level:'等级',rotation:'旋转',occupied:'占用',cracked:'开裂',axis:'轴向',yaw:'水平朝向',pitch:'俯仰角',riding:'乘坐中',wood:'木材',baby:'幼年',pumpkin:'南瓜头',health:'生命值'};
   const values={north:'北',south:'南',west:'西',east:'东',up:'上',down:'下',true:'是',false:'否',single:'单个',left:'左半',right:'右半',head:'床头',foot:'床尾'};
   els.inspectProperties.replaceChildren();
@@ -1476,17 +1484,17 @@ function showInspection(result) {
   els.inspectItemDetails.classList.add('hidden');els.inspectItemDetails.open=false;
   if(inventory){
     const status={saved:'显示投影已保存的内容物。',empty:'已保存为空容器。',missing:'投影未保存内容物，无法确定是否为空。',loot:'内容物尚未生成，投影只保存了战利品表。',personal:'末影箱内容属于玩家数据，方块投影不包含个人仓库。',partial:inventory.partnerMissing?'另一半不在投影中；只显示现有半箱保存的物品。':'只保存了部分内容物数据；显示已保存的物品。'};
-    els.inspectInventoryStatus.textContent=`${inventory.doubleChest?'双箱 · ':''}${inventory.slots?inventory.slots+' 格 · ':''}${status[inventory.status]||''}`;
+    els.inspectInventoryStatus.textContent=`${inventory.doubleChest?'双箱  ':''}${inventory.slots?inventory.slots+' 格  ':''}${status[inventory.status]||''}`;
     const items=inventory.slotItems||inventory.items,capacity=inventory.slots||Math.max(1,...items.map(item=>item.displaySlot+1)),columns=capacity===5?5:capacity<=3?capacity:9;
-    els.inspectItems.className='inventory-grid inventory-grid-'+columns;els.inspectItems.setAttribute('role','grid');els.inspectItems.setAttribute('aria-label',result.name+' · '+capacity+' 格');
+    els.inspectItems.className='inventory-grid inventory-grid-'+columns;els.inspectItems.setAttribute('role','grid');els.inspectItems.setAttribute('aria-label',result.name+'  '+capacity+' 格');
     const bySlot=new Map(items.map(item=>[item.displaySlot,item]));
     for(let index=0;index<capacity;index++){
       const item=bySlot.get(index),button=document.createElement('button');button.type='button';button.className='inventory-cell';button.dataset.slot=String(index);button.setAttribute('role','gridcell');
       if(!item){button.classList.add('empty');button.disabled=true;button.setAttribute('aria-label','槽位 '+(index+1)+'，空');els.inspectItems.append(button);continue;}
-      button.title=item.name+' · '+item.id+' · 槽位 '+(index+1)+' · ×'+item.count;button.setAttribute('aria-label',button.title);
+      button.title=item.name+'  '+item.id+'  槽位 '+(index+1)+'  ×'+item.count;button.setAttribute('aria-label',button.title);
       const image=document.createElement(item.icon?'img':'span');image.className='item-icon';if(item.icon){image.src=item.icon;image.alt='';}else image.textContent='◇';
       const count=document.createElement('span');count.className='item-count';count.textContent=item.count>1?String(item.count):'';button.append(image,count);
-      button.addEventListener('click',()=>{els.inspectItemName.textContent=item.name+' · '+item.id+' · ×'+item.count+' · 槽位 '+(index+1);els.inspectItemData.textContent=JSON.stringify(item.data,null,2);els.inspectItemDetails.classList.remove('hidden');els.inspectItemDetails.open=true;});els.inspectItems.append(button);
+      button.addEventListener('click',()=>{els.inspectItemName.textContent=item.name+'  '+item.id+'  ×'+item.count+'  槽位 '+(index+1);els.inspectItemData.textContent=JSON.stringify(item.data,null,2);els.inspectItemDetails.classList.remove('hidden');els.inspectItemDetails.open=true;});els.inspectItems.append(button);
     }
   }
   els.inspectDataDetails.classList.toggle('hidden',!result.data);els.inspectDataDetails.open=false;
@@ -1562,7 +1570,7 @@ $('btnSheetDirBrowse')?.addEventListener('click', async () => {
     const res = await window.shellApi.chooseSheetDir?.();
     if (res && typeof res.dir === 'string') {
       applySheetOutputDir(res.dir);
-      log('导出模式默认保存位置已设置为：' + res.dir, 'ok');
+      log('展示图默认保存位置已设置为：' + res.dir, 'ok');
     }
   } catch (error) { log('设置默认位置失败：' + error.message, 'err'); }
 });
@@ -1570,7 +1578,7 @@ $('btnSheetDirReset')?.addEventListener('click', async () => {
   try {
     await window.appUi.setSheetSettings?.({ sheetOutputDir: '' });
     applySheetOutputDir('');
-    log('导出模式默认保存位置已恢复为“与投影同目录”。');
+    log('展示图默认保存位置已恢复为“与投影同目录”。');
   } catch (error) { log('重置默认位置失败：' + error.message, 'err'); }
 });
 $('sheetCopyClipboard')?.addEventListener('change', () => {
@@ -1589,7 +1597,7 @@ function updatePreviewBackend() {
   const hudRenderer = $('hudRenderer');
   if (hudRenderer) {
     hudRenderer.textContent = (state.previewBackend === 'cpu' || state.cpuPreview)
-      ? 'Renderer: CPU · 软件渲染'
+      ? 'Renderer: CPU  软件渲染'
       : 'Renderer: WebGL2 / Isometric Voxel';
   }
   updateButtons();
@@ -1687,7 +1695,7 @@ function updatePreloadInfo(stats=state.view?.stream?.stats()) {
   }
   const job=stats?.preload;
   const labels={running:'后台预渲染',complete:'预渲染就绪',paused:'预渲染已暂停',limited:'缓存上限已到，可提高上限后继续',error:'预渲染中断，请查看日志后重试'};
-  els.preloadInfo.textContent=job?`${labels[job.status]||'预渲染'} · ${job.prepared} / ${job.total} 区块`:state.scenePreparing?'完整区块正在生成，已生成部分会随视角载入。':'随视角按需加载，缓存中的细节可重复使用。';
+  els.preloadInfo.textContent=job?`${labels[job.status]||'预渲染'}  ${job.prepared} / ${job.total} 区块`:state.scenePreparing?'完整区块正在生成，已生成部分会随视角载入。':'随视角按需加载，缓存中的细节可重复使用。';
   els.preload.textContent=job?.status==='running'?'暂停预渲染':job?.status==='limited'||job?.status==='paused'?'继续预渲染':'开始预渲染';
 }
 function startPreload() {
@@ -1841,7 +1849,7 @@ async function exportGif(options = {}) {
         const t0 = performance.now();
         const job = await window.GpuExporter.exportGif({ ...gpuExportPayload(params, size, size), frames, delay, out });
         if (job?.id && typeof updateExportTask === 'function') updateExportTask(job);
-        if (!job?.aborted) log(`GPU 帧采集完成（${size}×${size} · ${frames} 帧，${Math.round(performance.now() - t0)} ms），正在后台编码 GIF：${out}`);
+        if (!job?.aborted) log(`GPU 帧采集完成（${size}×${size}  ${frames} 帧，${Math.round(performance.now() - t0)} ms），正在后台编码 GIF：${out}`);
         return job;
       } catch (err) {
         log('动画导出失败：' + err.message, 'err');
@@ -1986,10 +1994,12 @@ function updateSheetResultPanel() {
   const btnReveal = $('btnSheetReveal');
   const btnSaveAs = $('btnSheetSaveAs');
   const btnRegen = $('btnSheetRegen');
+  meta.removeAttribute('title');
   const res = state.lastSheet;
   if (res) {
     badge.textContent = res.copied ? '双视角展示图已导出并复制到剪贴板' : '双视角展示图已导出';
-    meta.textContent = `${res.width} × ${res.height} · ${res.view1.short} + ${res.view2.short} · ${res.out}`;
+    meta.textContent = [res.width + ' × ' + res.height, res.view1.short + ' / ' + res.view2.short].join('　');
+    meta.title = res.out;
     if (res.previewUrl) {
       const changed = img.dataset.lastOut !== res.out || img.dataset.lastDims !== `${res.width}x${res.height}`;
       img.src = res.previewUrl;
@@ -2003,8 +2013,8 @@ function updateSheetResultPanel() {
     btnSaveAs.classList.remove('hidden');
     btnRegen.classList.remove('hidden');
   } else if (state.file && state.info) {
-    badge.textContent = '导出模式已开启';
-    meta.textContent = `当前投影「${state.info.name}」— 可点击下方“立即导出展示图”，或直接拖入新投影自动导出。`;
+    badge.textContent = '自动出图已开启';
+    meta.textContent = `当前投影「${state.info.name}」— 可点击下方“立即生成展示图”，或直接拖入新投影自动导出。`;
     stage?.classList.add('hidden');
     zoomBar?.classList.add('hidden');
     img.removeAttribute('src');
@@ -2015,7 +2025,7 @@ function updateSheetResultPanel() {
     btnRegen.textContent = '立即生成展示图';
     btnRegen.classList.remove('hidden');
   } else {
-    badge.textContent = '导出模式已开启';
+    badge.textContent = '自动出图已开启';
     const destHint = state.sheetOutputDir ? `保存至「${state.sheetOutputDir}」` : '默认保存在投影同目录';
     meta.textContent = `拖入或打开投影文件，将直接输出双视角展示图 PNG（${destHint}${state.sheetCopyClipboard ? '，并自动复制到剪贴板' : ''}）。`;
     stage?.classList.add('hidden');
@@ -2032,26 +2042,33 @@ function updateSheetResultPanel() {
 
 function setSheetMode(enabled, { persist = true, buildIfNeeded = true } = {}) {
   const next = !!enabled;
+  if (next && (state.rendering || state.scenePreparing || state.fileOpening)) {
+    log('请等待预览完成再开启自动出图', 'err');
+    return;
+  }
+  if (next && window.projectionEditor?.enabled) {
+    log('请先退出投影编辑', 'err');
+    return;
+  }
   state.sheetMode = next;
   if (els.sheetMode) {
     els.sheetMode.setAttribute('aria-pressed', String(next));
-    els.sheetMode.textContent = next ? '导出模式: 开' : '导出模式';
+    els.sheetMode.textContent = next ? '自动出图已开启' : '自动出图';
   }
   document.body.classList.toggle('sheet-mode', next);
+  workspace.syncMode();
   if (next) {
+    closeInspector();
     dragging = false;
     flyPress = null;
     els.viewport.classList.remove('grabbing');
     if (state.fly) setFly(false);
-    if (state.rendering || state.scenePreparing) {
-      ++gpuBuildGeneration;
-      invalidateCpuPreview();
-    }
+
   }
   updateSheetResultPanel();
   if (persist) {
-    window.appUi.setSheetSettings?.({ sheetMode: next }).catch(error => log('保存导出模式状态失败：' + error.message, 'err'));
-    log(next ? '已开启纯粹导出模式：拖入或打开投影将直接导出双视角展示图。' : '已关闭纯粹导出模式，恢复 3D 交互预览。');
+    window.appUi.setSheetSettings?.({ sheetMode: next }).catch(error => log('保存自动出图状态失败：' + error.message, 'err'));
+    log(next ? '已开启自动出图：拖入或打开投影将直接导出双视角展示图。' : '已关闭自动出图，恢复 3D 交互预览。');
   }
   if (!next && state.file) {
     if (!state.viewReady && !state.cpuPreviewReady && buildIfNeeded && !state.rendering && !state.fileOpening) {
@@ -2105,7 +2122,7 @@ async function exportShowcaseSheet(options = {}) {
     if (res.job && typeof updateExportTask === 'function') updateExportTask(res.job);
     updateSheetResultPanel();
     setStatus(`展示图已导出：${res.width} × ${res.height}${res.copied ? '（已复制到剪贴板）' : ''}`, 'ok');
-    log(`双视角展示图已导出（${res.width}×${res.height} · ${res.view1.short} + ${res.view2.short}，${res.elapsedMs} ms${res.copied ? '，已复制' : ''}）：${res.out}`, 'ok');
+    log(`双视角展示图已导出（${res.width}×${res.height}  ${res.view1.short} + ${res.view2.short}，${res.elapsedMs} ms${res.copied ? '，已复制' : ''}）：${res.out}`, 'ok');
     return res;
   } catch (err) {
     setStatus('展示图导出失败：' + err.message, 'err');
@@ -2126,11 +2143,19 @@ function showFileInfo(info) {
     ['区域', String(info.regionCount)],
     ['方块数', String(info.totalBlocks)],
   ];
-  if(info.description)rows.push(['说明',info.description]);
   els.fileInfo.innerHTML = rows
     .map(([k, v]) => `<div class="row"><span>${escapeHtml(k)}</span><span>${escapeHtml(String(v))}</span></div>`)
     .join('');
+  if (info.description) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '投影说明';
+    details.append(summary, info.description);
+    els.fileInfo.append(details);
+  }
+  for (const value of els.fileInfo.querySelectorAll('.row span:last-child')) value.title = value.textContent;
   els.fileInfo.classList.remove('hidden');
+  workspace.updateStatus();
 }
 
 function escapeHtml(s) {
@@ -2142,25 +2167,48 @@ function escapeHtml(s) {
 
 function applyResourceList(res) {
   state.resourcesLoaded=true;
-  window.__builtinPacks = res.builtinPacks || [];
+  state.defaultGameVersion = res.gameVersion;
+  state.clientJar = res.jarPath;
   renderPackList();
 }
 
-async function reloadPackResources() {
-  invalidateCpuPreview();
-  const res = await window.engine.loadResources(null);
-  applyResourceList(res);
-  if (state.file) {
-    await window.engine.open(state.file);
-    window.SheetExporter?.invalidateCache();
-    if (!state.sheetMode) await buildView({ preserveCamera: true });
+async function reloadPackResources(instanceDir = null) {
+  const editor = window.projectionEditor;
+  await editor?.settle();
+  const wasBusy = state.rendering;
+  if (!wasBusy) setBusy(true, '应用材质包…');
+  try {
+    // 重开原文件会清除编辑会话，先提交并使用更新后的工作副本路径。
+    if (editor?.dirty) await editor.flush(false);
+    invalidateCpuPreview();
+    // 列表高度改变会触发窗口尺寸回调，重开投影前暂停 CPU 预览请求。
+    const needsOpen = state.engineNeedsOpen;
+    if (state.file) state.engineNeedsOpen = true;
+    let res;
+    try {
+      res = await window.engine.loadResources(instanceDir);
+    } catch (error) {
+      state.engineNeedsOpen = needsOpen;
+      throw error;
+    }
+    applyResourceList(res);
+    if (state.file) {
+      state.info = await window.engine.open(state.file);
+      state.engineNeedsOpen = false;
+      state.stopped = false;
+      showFileInfo(state.info);
+      window.SheetExporter?.invalidateCache();
+      if (!state.sheetMode) await buildView({ preserveCamera: true });
+    }
+    return res;
+  } finally {
+    if (!wasBusy) setBusy(false);
   }
-  return res;
 }
 
 function updatePackButtons() {
   els.packList.querySelectorAll('button[data-act]').forEach(b => {
-    b.disabled = state.rendering || state.scenePreparing || b.dataset.unavailable === 'true';
+    b.disabled = !state.resourcesLoaded || state.rendering || state.scenePreparing || b.dataset.unavailable === 'true';
   });
 }
 
@@ -2193,20 +2241,6 @@ async function removePack(p) {
   }
 }
 
-async function removeBuiltinPack(name) {
-  if (state.rendering) return;
-  setBusy(true, '应用材质包…');
-  try {
-    await window.packs.removeBuiltin(name);
-    await reloadPackResources();
-    log(`已删除材质包：${name}`, 'ok');
-  } catch (err) {
-    log('删除失败：' + err.message, 'err');
-  } finally {
-    setBusy(false);
-  }
-}
-
 async function movePack(p, direction) {
   setBusy(true, '应用材质包…');
   try {
@@ -2221,21 +2255,14 @@ async function movePack(p, direction) {
 
 function renderPackList() {
   if (!els.packList) return;
-  const items = [`
-    <li class="pack base" data-pack="vanilla">
-      <span class="packname">mc默认材质包</span>
-      <span class="tag">默认</span>
-    </li>`];
-  (window.__builtinPacks || []).forEach((name) => {
+  const items = [];
+  if (state.resourcesLoaded) {
     items.push(`
-      <li class="pack builtin">
-        <span class="packname">${escapeHtml(name)}</span>
-        <span class="tag">内置</span>
-        <span class="packbtns">
-          <button class="mini danger" data-act="remove-builtin" data-p="${escapeHtml(name)}" title="删除材质包" aria-label="删除 ${escapeHtml(name)}">×</button>
-        </span>
+      <li class="pack base" data-pack="vanilla">
+        <span class="packname" title="${escapeHtml(state.clientJar)}">Minecraft ${escapeHtml(state.defaultGameVersion)}</span>
+        <span class="tag">实例</span>
       </li>`);
-  });
+  }
   state.packs.forEach((p, i) => {
     const name = p.split(/[\\/]/).pop();
     items.push(`
@@ -2256,7 +2283,6 @@ function renderPackList() {
       if (b.dataset.act === 'up') await movePack(p, 'up');
       if (b.dataset.act === 'down') await movePack(p, 'down');
       if (b.dataset.act === 'remove') await removePack(p);
-      if (b.dataset.act === 'remove-builtin') await removeBuiltinPack(p);
     });
   });
   updatePackButtons();
@@ -2274,13 +2300,37 @@ window.engine.onEvent((evt) => {
 
 
 let pendingOpen = null;
-let openHandlerReady = false;
 let openingStartupQueue = false;
+
+function promptForInstance() {
+  if (state.resourcesLoaded || $('mcLinkDialog').open) return;
+  els.placeholder.textContent = '请选择 Minecraft Java 游戏实例';
+  setStatus(els.placeholder.textContent, '');
+  if (els.welcome.open) {
+    els.welcome.addEventListener('close', promptForInstance, { once: true });
+    return;
+  }
+  window.McVersionUi?.openMcLinkDialog();
+}
+
+async function openPendingFiles() {
+  if (openingStartupQueue || !state.resourcesLoaded) return;
+  openingStartupQueue = true;
+  try {
+    while (pendingOpen && state.resourcesLoaded) {
+      const nextFile = pendingOpen;
+      pendingOpen = null;
+      await loadFile(nextFile);
+    }
+  } finally {
+    openingStartupQueue = false;
+  }
+}
 
 window.engine.onOpenFile((file) => {
   if (!file) return;
   log(`外部打开投影：${file}`);
-  if (!openHandlerReady || openingStartupQueue) {
+  if (openingStartupQueue) {
     pendingOpen = file;
     return;
   }
@@ -2313,35 +2363,31 @@ window.__resourcesReady=new Promise(resolve=>{finishResourceInitialization=resol
       setStatus('渲染引擎未运行', 'err');
       return;
     }
-    setStatus(`引擎就绪 · Java: ${st.javaSource}`, 'ok');
+    setStatus('引擎就绪', 'ok');
     const skinSettings = await window.skins.settings();
     els.skinOnline.checked = skinSettings.online;
     log(`Java 运行时：${st.java}（${st.javaSource}）`);
     const t0 = performance.now();
     state.packs = await window.packs.list();
+    if (!window.__initialUiSettings?.linkedMcDir) {
+      renderPackList();
+      updateButtons();
+      promptForInstance();
+      return;
+    }
     setStatus('正在加载材质包…','');
     if(state.fileOpening)els.busyText.textContent='正在加载材质包…';
     const res = await window.engine.loadResources(null);
     applyResourceList(res);
     if(!state.file&&!state.fileOpening)setStatus('材质包已就绪，请打开投影。','ok');
     finishResourceInitialization(true);
-    openHandlerReady = true;
-    if (res.builtinPacks && res.builtinPacks.length) {
-      log(`内置材质包：${res.builtinPacks.join('，')}`, 'ok');
-    }
     log(`资源包已加载（${Math.round(performance.now() - t0)} ms，贴图 ${res.sprites} 张）`, 'ok');
-    openingStartupQueue = true;
-    try {
-      while (pendingOpen) {
-        const nextFile = pendingOpen;
-        pendingOpen = null;
-        await loadFile(nextFile);
-      }
-    } finally {
-      openingStartupQueue = false;
-    }
+    updateButtons();
+    await openPendingFiles();
   } catch (err) {
-    setStatus('引擎初始化失败', 'err');
+    renderPackList();
+    updateButtons();
+    promptForInstance();
     log('初始化失败：' + err.message, 'err');
   } finally {
     finishResourceInitialization(false);
@@ -2350,7 +2396,7 @@ window.__resourcesReady=new Promise(resolve=>{finishResourceInitialization=resol
 
 async function refreshSceneCacheInfo(stats) {
   stats=stats||await window.engine.sceneCacheStats();$('sceneCacheLimit').value=String(stats.limitMB);
-  $('sceneCacheInfo').textContent=stats.entries+' 个场景 · '+(stats.bytes/1048576).toFixed(1)+' MB'+(stats.temporaryBytes?' · 本次临时 '+(stats.temporaryBytes/1048576).toFixed(1)+' MB':'')+(stats.overviewTemporaryBytes?' · 总览临时 '+(stats.overviewTemporaryBytes/1048576).toFixed(1)+' MB':'');
+  $('sceneCacheInfo').textContent=stats.entries+' 个场景  '+(stats.bytes/1048576).toFixed(1)+' MB'+(stats.temporaryBytes?'  本次临时 '+(stats.temporaryBytes/1048576).toFixed(1)+' MB':'')+(stats.overviewTemporaryBytes?'  总览临时 '+(stats.overviewTemporaryBytes/1048576).toFixed(1)+' MB':'');
 }
 async function configureSceneCache(clear=false) {
   const limitMB=Number($('sceneCacheLimit').value);$('sceneCacheLimit').disabled=$('sceneCacheClear').disabled=true;
@@ -2369,7 +2415,12 @@ window.__uiReady?.then(()=>refreshSceneCacheInfo().catch(()=>{}));
 installMaterialsPanel({$,els,state,log,toggleFileMenu});
 
 function setConsoleHidden(hidden,persist=true){
-  $('debugConsole').classList.toggle('hidden',hidden);$('btnToggleConsole').textContent=hidden?'显示调试信息':'隐藏调试信息';$('btnToggleConsole').setAttribute('aria-expanded',String(!hidden));
+  $('debugConsole').classList.toggle('hidden', hidden);
+  $('btnToggleConsole').setAttribute('aria-expanded', String(!hidden));
+  if (!hidden) {
+    $('errorNotice').classList.add('hidden');
+    els.log.scrollTop = els.log.scrollHeight;
+  }
   if(persist)window.appUi.setConsoleHidden(hidden).catch(error=>log('保存调试信息显示设置失败：'+error.message,'err'));lastViewKey=null;drawView();
 }
 $('btnToggleConsole').addEventListener('click',()=>setConsoleHidden(!$('debugConsole').classList.contains('hidden')));

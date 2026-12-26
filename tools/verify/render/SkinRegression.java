@@ -101,7 +101,7 @@ public class SkinRegression {
     }
     static void scene(Path project,Path output,Path cacheHome,NbtCompound head,String name) throws Exception {
         System.setProperty("litematicrender.home",cacheHome.toString());
-        try (ResourceManager resources=CliRenderer.openResources(project.resolve("assets/vanilla"),project)) {
+        try (ResourceManager resources=CliRenderer.openResources(project)) {
             EntityRegression.registry=BlockRegistry.load(resources); EntityRegression.baker=new ModelBaker(resources,EntityRegression.registry);
             EntityRegression.colors=new Colormaps(); EntityRegression.colors.load(resources); EntityRegression.atlas=SpriteAtlas.load(resources,"blocks");
             var state=EntityRegression.registry.getOrMissing("minecraft:player_head").defaultState.with("rotation","0");

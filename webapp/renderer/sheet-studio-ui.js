@@ -1,6 +1,6 @@
 'use strict';
 
-/** 导出模式设置（设置 → 导出模式设置…）：实时预览、拖动排版、投影全部信息控制、插图、背景色与视角角度。 */
+/** 展示图排版与预览。 */
 (function initSheetStudioUi() {
   const byId = id => document.getElementById(id);
 
@@ -40,7 +40,8 @@
     const btn = byId('studioFullscreenBtn');
     if (!btn) return;
     const fs = !!state.fullscreen;
-    btn.textContent = fs ? '退出全屏 (F11)' : '全屏 (F11)';
+    btn.textContent = fs ? '退出全屏' : '全屏';
+    btn.title = 'F11 切换全屏，Esc 退出';
     btn.setAttribute('aria-pressed', String(fs));
   }
 
@@ -199,7 +200,7 @@
     const btnDel = byId('studioDeleteEl');
 
     if (!el) {
-      if (titleEl) titleEl.textContent = '未选中元素（点击预览画布中任意元素）';
+      if (titleEl) titleEl.textContent = '未选中元素';
       emptyEl?.classList.remove('hidden');
       bodyEl?.classList.add('hidden');
       if (btnCenter) btnCenter.disabled = true;
@@ -210,7 +211,7 @@
       return;
     }
 
-    if (titleEl) titleEl.textContent = `当前选中：${elementDisplayTitle(el)}`;
+    if (titleEl) titleEl.textContent = `已选：${elementDisplayTitle(el)}`;
     emptyEl?.classList.add('hidden');
     bodyEl?.classList.remove('hidden');
     if (btnCenter) btnCenter.disabled = false;
@@ -333,7 +334,7 @@
     }
 
     // 2. Complete schematic stored field catalog
-    host.append(makeSectionTitle('投影文件保存的全部信息（勾选加入画布并拖动）'));
+    host.append(makeSectionTitle('投影信息（勾选添加到画布）'));
     for (const meta of window.SheetStyle.SHEET_FIELD_CATALOG) {
       // Find associated metaRow element (prefer footer metaRow rather than top pills)
       const existing = studio.draftStyle.elements.find(
@@ -1065,8 +1066,8 @@
       const badge = byId('studioDimsBadge');
       if (badge) {
         badge.textContent = hasLiveSchem
-          ? `实时预览 · ${res.width}×${res.height}`
-          : `示例预览（打开投影后显示实体结构）· ${res.width}×${res.height}`;
+          ? `实时预览 ${res.width} × ${res.height}`
+          : `示例预览 ${res.width} × ${res.height}`;
       }
     } catch (err) {
       setStatus('预览刷新失败：' + err.message, true);
@@ -1114,7 +1115,7 @@
     const expBtn = byId('studioExportNow');
     if (expBtn) expBtn.disabled = !(state.file && state.info) || state.rendering || state.scenePreparing;
 
-    setStatus(state.info ? `已载入投影「${state.info.name}」的真实信息字段` : '当前未打开投影，使用示例方块与数据实时预览');
+    setStatus(state.info ? `已载入「${state.info.name}」` : '打开投影后可预览实际效果');
     switchTab('elements');
     renderFieldCatalog();
     syncInspector();
@@ -1144,7 +1145,7 @@
       sheetView2: state.sheetView2,
       sheetCopyClipboard: copy,
     });
-    log('已保存导出模式可视化排版与样式配置。', 'ok');
+    log('已保存展示图排版和样式。', 'ok');
   }
 
   function wireControls() {
@@ -1345,7 +1346,7 @@
       renderFieldCatalog();
       syncInspector();
       schedulePreviewRender(10);
-      setStatus('已添加自定义文字，可在画布中直接拖动或编辑内容。');
+      setStatus('已添加文字。');
     });
 
     byId('studioAddImage')?.addEventListener('click', async () => {
@@ -1377,7 +1378,7 @@
         renderFieldCatalog();
         syncInspector();
         schedulePreviewRender(10);
-        setStatus(`已插入图片「${res.name}」，可在画布上拖动位置或调整大小。`);
+        setStatus(`已插入图片「${res.name}」。`);
       } catch (err) {
         setStatus('插入图片失败：' + err.message, true);
       }

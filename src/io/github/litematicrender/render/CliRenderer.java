@@ -1,6 +1,7 @@
 package io.github.litematicrender.render;
 
 import io.github.litematicrender.model.ModelBaker;
+import io.github.litematicrender.resource.GameResources;
 import io.github.litematicrender.resource.ResourceManager;
 import io.github.litematicrender.schematic.LitematicaSchematic;
 import io.github.litematicrender.world.BlockRegistry;
@@ -19,11 +20,12 @@ public final class CliRenderer {
                          long atlasMillis, long sceneMillis, long rasterMillis) {}
 
 
-    /** 命令行与桌面界面使用相同的资源叠加顺序：原版、内置包、用户资源包。 */
+    public static ResourceManager openResources(Path home) throws IOException {
+        return new ResourceManager(GameResources.clientJar(home));
+    }
+
     public static ResourceManager openResources(Path vanillaRoot, Path home) throws IOException {
-        ResourceManager res = new ResourceManager(vanillaRoot);
-        io.github.litematicrender.resource.BuiltinPacks.list(home).forEach(res::importPackUnchecked);
-        return res;
+        return new ResourceManager(vanillaRoot);
     }
 
 
@@ -31,9 +33,7 @@ public final class CliRenderer {
                                       RenderSettings settings, boolean verbose) throws Exception {
 
 
-        Path home = vanillaRoot.getParent() != null && vanillaRoot.getParent().getParent() != null
-            ? vanillaRoot.getParent().getParent()
-            : vanillaRoot;
+        Path home = Path.of(System.getProperty("litematicrender.home", "."));
         return renderToFile(schemFile, vanillaRoot, home, outPng, settings, verbose);
     }
 
@@ -89,8 +89,7 @@ public final class CliRenderer {
                                        boolean verbose) throws Exception {
         RenderDiagnostics.reset();
         LitematicaSchematic schem = LitematicaSchematic.load(schemFile);
-        Path home = vanillaRoot.getParent() != null && vanillaRoot.getParent().getParent() != null
-            ? vanillaRoot.getParent().getParent() : vanillaRoot;
+        Path home = Path.of(System.getProperty("litematicrender.home", "."));
         ResourceManager resources = openResources(vanillaRoot, home);
         try {
             BlockRegistry registry = BlockRegistry.load(resources);
@@ -137,7 +136,7 @@ public final class CliRenderer {
     /** Main 和启动器的命令行入口，位置参数包括投影、资源、输出、尺寸及视角。 */
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            System.err.println("usage: CliRenderer <file.litematic> <assets/vanilla> <out.png> "
+            System.err.println("usage: CliRenderer <file.litematic> <client.jar> <out.png> "
                 + "[width] [height] [rotationDeg] [slantDeg]");
             System.exit(2);
         }

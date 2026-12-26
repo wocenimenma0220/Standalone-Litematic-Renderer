@@ -13,7 +13,7 @@ public final class BuildGridRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),out=Path.of(args[1]).toAbsolutePath();Files.createDirectories(out);System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
         Path fixture=LodRegression.fixture(out.resolve("grid-dense.litematic"),true);
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");var schematic=LitematicaSchematic.load(fixture);schematic.materialize(registry);
             List<Long> sixteen=new ArrayList<>(),thirtyTwo=new ArrayList<>();StreamMeshExporter.Index reference=null;
             for(int pass=0;pass<4;pass++)for(int unit:(pass&1)==0?new int[]{16,32}:new int[]{32,16}) {

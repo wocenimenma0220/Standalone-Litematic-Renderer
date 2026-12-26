@@ -46,7 +46,21 @@ public final class ResourcePack implements AutoCloseable {
 
 
     public static ResourcePack vanilla(Path vanillaRoot) throws IOException {
-        return new ResourcePack("vanilla", new DirSource(vanillaRoot), false);
+        if (Files.isDirectory(vanillaRoot)) return new ResourcePack("vanilla", new DirSource(vanillaRoot), false);
+        if (!Files.isRegularFile(vanillaRoot)) throw new IOException("找不到 Minecraft 客户端：" + vanillaRoot);
+        ZipSource source = new ZipSource(vanillaRoot, GameResources.indexedFiles(vanillaRoot));
+        try {
+            var entries = source.entries();
+            for (String part : List.of("blockstates/", "models/", "textures/")) {
+                if (entries.stream().noneMatch(e -> e.startsWith("assets/minecraft/" + part))) {
+                    throw new IOException("Minecraft 客户端缺少 " + part + " 资源：" + vanillaRoot);
+                }
+            }
+            return new ResourcePack("vanilla", source, false);
+        } catch (IOException | RuntimeException e) {
+            source.close();
+            throw e;
+        }
     }
 
     private void scanNamespaces() throws IOException {
@@ -210,7 +224,13 @@ public final class ResourcePack implements AutoCloseable {
         private List<String> allEntries;
         private boolean failed;
 
-        ZipSource(Path zipPath) { this.zipPath = zipPath; }
+        private final Map<String,Path> indexed;
+
+        ZipSource(Path zipPath) { this(zipPath, Map.of()); }
+        ZipSource(Path zipPath, Map<String,Path> indexed) {
+            this.zipPath = zipPath;
+            this.indexed = indexed;
+        }
 
         private ZipFile zip() throws IOException {
             if (this.zipFile == null) {
@@ -234,6 +254,11 @@ public final class ResourcePack implements AutoCloseable {
                 ZipEntry entry = entries.nextElement();
                 if (!entry.isDirectory()) list.add(entry.getName().replace('\\', '/'));
             }
+            if (!indexed.isEmpty()) {
+                var remaining = new HashSet<>(indexed.keySet());
+                remaining.removeAll(list);
+                list.addAll(remaining);
+            }
             this.allEntries = List.copyOf(list);
             return this.allEntries;
         }
@@ -241,6 +266,9 @@ public final class ResourcePack implements AutoCloseable {
         @Override
         public synchronized byte[] read(String path) {
             try {
+                // 客户端 JAR 中的 Unihex 定义可能是空占位，启动器的资源索引提供实际内容。
+                Path asset = indexed.get(path);
+                if (asset != null) return Files.readAllBytes(asset);
                 ZipEntry entry = this.zip().getEntry(path);
                 if (entry == null) return null;
                 try (InputStream in = this.zipFile.getInputStream(entry)) {

@@ -1,4 +1,4 @@
-/* ------------------------------------------------ 3D Projection Edit Toolbar & Drawer (Ore UI) */
+/* ------------------------------------------------ 3D Projection Edit Toolbar & Drawer */
 .projection-tools {
   display: flex;
   flex-direction: column;
@@ -6,9 +6,8 @@
   min-height: 0;
   box-sizing: border-box;
   background: var(--bg-card);
-  border-top: 1px solid var(--line-card);
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
-  transition: height 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  border-top: 1px solid var(--line-subtle);
+  overflow-y: auto;
   z-index: 20;
 }
 
@@ -28,24 +27,24 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 .projection-tools .board-tools-top strong {
   margin-right: 0;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-main);
 }
 
 .projection-tools #projectionSelected {
   margin-right: auto;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 2px 10px;
   border-radius: var(--radius-sm);
   background: var(--accent-dim);
-  color: var(--accent-hover);
+  color: var(--accent-highlight);
   border: 1px solid var(--accent-border);
 }
 
@@ -64,14 +63,6 @@
   font-size: 12px;
 }
 
-.projection-tools button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: #122b4d;
-  color: #ffffff;
-  font-weight: 700;
-  box-shadow: var(--bevel-accent-sm);
-}
-
 #projectionDebug {
   display: inline-flex;
   align-items: center;
@@ -85,20 +76,16 @@
 }
 
 .projection-help {
-  margin: 0 0 8px;
-  font-size: 11px;
+  margin: 0 0 4px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--text-muted);
-  background: var(--bg-input);
-  border: 1px solid var(--line-card);
-  border-radius: var(--radius-sm);
-  padding: 6px 10px;
 }
 
 .projection-inventory-layout {
   display: flex;
   gap: 14px;
-  min-height: 204px;
+  min-height: 198px;
   flex: 1;
 }
 
@@ -116,7 +103,7 @@
 .projection-tools .board-palette,
 .projection-tools.is-expanded .board-palette {
   flex: 1;
-  max-height: 160px;
+  max-height: 140px;
   min-height: 44px;
   overflow-y: auto;
   align-content: start;
@@ -170,13 +157,10 @@ body.projection-editing.mouse-look .viewport {
 .projection-backpack {
   flex: 0 0 316px;
   align-self: flex-start;
-  padding: 12px;
-  background: var(--bg-inset);
+  padding: 0 0 0 12px;
   color: var(--text-main);
-  border: 1px solid var(--line-card);
-  border-radius: var(--radius-lg);
+  border-left: 1px solid var(--line-subtle);
   box-sizing: border-box;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .projection-backpack-title {
@@ -190,7 +174,7 @@ body.projection-editing.mouse-look .viewport {
 .projection-backpack-title strong {
   margin-right: auto;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .projection-backpack-title span {
@@ -208,8 +192,8 @@ body.projection-editing.mouse-look .viewport {
 }
 
 .projection-hotbar {
-  margin-bottom: 10px;
-  padding-bottom: 10px;
+  margin-bottom: 5px;
+  padding-bottom: 5px;
   border-bottom: 1px solid var(--line-subtle);
 }
 
@@ -222,10 +206,9 @@ body.projection-editing.mouse-look .viewport {
   height: 32px;
   min-width: 0;
   padding: 0;
-  border: 1px solid #3c3d45;
+  border: 1px solid var(--line-subtle);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
-  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.65), inset -1px -1px 0 rgba(255, 255, 255, 0.06);
   overflow: hidden;
   transition: border-color 0.1s ease, background-color 0.1s ease;
 }
@@ -245,7 +228,7 @@ body.projection-editing.mouse-look .viewport {
 .projection-tools .projection-slot.is-drop-target {
   background: var(--accent-dim);
   border-color: var(--accent-border);
-  color: var(--accent-hover);
+  color: var(--accent-highlight);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
@@ -284,7 +267,7 @@ body.projection-editing.mouse-look .viewport {
   overflow: hidden;
   white-space: nowrap;
   font-size: 9px;
-  font-weight: 700;
+  font-weight: 600;
   font-family: var(--font-mono);
   line-height: 10px;
   color: var(--text-dim);
@@ -296,9 +279,9 @@ body.projection-editing.mouse-look .viewport {
 }
 
 .projection-inventory-hint {
-  margin: 8px 0 0;
-  font-size: 10px;
-  color: var(--text-dim);
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-muted);
   text-align: center;
 }
 
@@ -314,10 +297,9 @@ body.projection-editing.mouse-look .viewport {
   gap: 8px;
   width: min(520px, calc(100% - 24px));
   padding: 6px 8px;
-  border-radius: var(--radius-lg);
-  background: rgba(20, 20, 23, 0.88);
+  border-radius: 6px;
+  background: rgba(28, 32, 39, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: var(--shadow-lg);
   pointer-events: auto;
   animation: hotbarIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -355,13 +337,12 @@ body.projection-editing.mouse-look .viewport {
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-secondary);
-  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.55);
   transition: border-color 0.1s ease, background-color 0.1s ease;
 }
 
 .projection-fly-hotbar .projection-fly-slot[aria-pressed="true"] {
   border-color: var(--accent-border);
-  background: rgba(44, 109, 194, 0.36);
+  background: rgba(57, 127, 237, 0.36);
   box-shadow: inset 0 0 0 1px var(--accent-border);
 }
 
@@ -395,7 +376,7 @@ body.projection-editing.mouse-look .viewport {
   overflow: hidden;
   white-space: nowrap;
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 600;
   font-family: var(--font-mono);
   line-height: 12px;
   color: var(--text-secondary);
@@ -415,12 +396,11 @@ body.projection-editing.mouse-look .viewport {
   text-align: center;
   color: var(--text-main);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 4px 12px;
   border-radius: var(--radius-sm);
-  background: rgba(16, 16, 19, 0.92);
-  border: 1px solid var(--line-card);
-  box-shadow: var(--shadow-md);
+  background: rgba(28, 32, 39, 0.92);
+  border: 1px solid var(--line-subtle);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -435,11 +415,11 @@ body.projection-editing.mouse-look .viewport {
   }
   .projection-inventory-layout {
     gap: 8px;
-    min-height: 194px;
+    min-height: 184px;
   }
   .projection-backpack {
     flex-basis: 286px;
-    padding: 8px;
+    padding-left: 8px;
   }
   .projection-tools .projection-slot {
     height: 28px;
@@ -451,7 +431,7 @@ body.projection-editing.mouse-look .viewport {
     height: 22px;
   }
   .projection-help {
-    max-height: 28px;
+    max-height: 36px;
     overflow-y: auto;
   }
 }

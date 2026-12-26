@@ -65,7 +65,7 @@
 
   const uiState = {
     mcInfo: null,
-    useLinkedMcJarAssets: false,
+    changingInstance: false,
     versionMappingDefault: 'remap',
     versionMappingRules: {},
     versionMappingRemember: false,
@@ -99,22 +99,22 @@
       const ver = mc.gameVersion && mc.gameVersion !== '未识别' ? mc.gameVersion : mc.folderName;
       const loaderShort = mc.loader && !mc.loader.includes('未识别') ? mc.loader : '';
       if (badge) {
-        badge.textContent = loaderShort ? `${ver} · ${loaderShort}` : ver;
+        badge.textContent = loaderShort ? `${ver} ${loaderShort}` : ver;
         badge.classList.add('is-linked');
       }
       if (detail) {
         const enabledCount = mc.resourcepacks.filter(p => p.enabledInMc && !p.unsupported).length;
-        const schText = mc.hasSchematicsDir ? ` · 投影 ${mc.schematics.length} 个` : '';
-        detail.textContent = `资源包 ${mc.resourcepacks.length} 个（MC 启用 ${enabledCount}）${schText}`;
+        const schText = mc.hasSchematicsDir ? `，投影 ${mc.schematics.length} 个` : '';
+        detail.textContent = `材质包 ${mc.resourcepacks.length} 个（游戏内启用 ${enabledCount} 个）${schText}`;
       }
       topBtn?.classList.add('is-linked');
     } else {
       if (badge) {
-        badge.textContent = 'MC 未联动';
+        badge.textContent = '未选择游戏实例';
         badge.classList.remove('is-linked');
       }
       if (detail) {
-        detail.textContent = '可导入 MC 版本目录同步材质包与 schematics。';
+        detail.textContent = '选择游戏实例以加载模型和贴图。';
       }
       topBtn?.classList.remove('is-linked');
     }
@@ -132,10 +132,10 @@
     const verText = compat.schematicVersionLabel || '未知版本';
     const diffCount = (compat.items?.length || 0) + (compat.unsupportedInTarget?.length || 0);
     if (compat.hasDifferences) {
-      text.textContent = `投影 ${verText} · ${diffCount} 项差异`;
+      text.textContent = `投影 ${verText}，${diffCount} 项差异`;
       banner.classList.add('has-diff');
     } else {
-      text.textContent = `投影 ${verText} · 与 ${compat.targetVersionLabel} 兼容`;
+      text.textContent = `版本 ${verText} 兼容`;
       banner.classList.remove('has-diff');
     }
     banner.classList.remove('hidden');
@@ -166,10 +166,13 @@
     const unlinkBtn = byId('mcLinkUnlinkBtn');
     const summaryGrid = byId('mcLinkSummaryGrid');
     const tabs = byId('mcLinkTabs');
-    const jarCheck = byId('mcUseJarAssets');
+    byId('mcLinkChooseBtn').disabled = uiState.changingInstance;
+    byId('mcLinkClose').disabled = uiState.changingInstance;
+    byId('mcPanelPacks').inert = uiState.changingInstance;
+    byId('mcPanelSchematics').inert = uiState.changingInstance;
 
     if (!mc) {
-      if (pathInput) pathInput.value = '尚未选择 Minecraft 版本文件夹';
+      if (pathInput) pathInput.value = '尚未选择游戏实例';
       if (refreshBtn) refreshBtn.disabled = true;
       if (unlinkBtn) unlinkBtn.disabled = true;
       summaryGrid?.classList.add('hidden');
@@ -180,8 +183,8 @@
     }
 
     if (pathInput) pathInput.value = mc.root;
-    if (refreshBtn) refreshBtn.disabled = false;
-    if (unlinkBtn) unlinkBtn.disabled = false;
+    if (refreshBtn) refreshBtn.disabled = uiState.changingInstance;
+    if (unlinkBtn) unlinkBtn.disabled = uiState.changingInstance;
     summaryGrid?.classList.remove('hidden');
     tabs?.classList.remove('hidden');
 
@@ -191,14 +194,6 @@
       ? `已安装 (${mc.litematicaMods.length})`
       : (mc.hasSchematicsDir ? '检测到 schematics' : '未检测到');
     byId('mcStatCounts').textContent = `${mc.resourcepacks.length} 包 / ${mc.hasSchematicsDir ? mc.schematics.length + ' 投影' : '无 schematics'}`;
-
-    if (jarCheck) {
-      jarCheck.checked = !!uiState.useLinkedMcJarAssets;
-      jarCheck.disabled = !mc.jarPath;
-      jarCheck.parentElement.title = mc.jarPath
-        ? `客户端 JAR：${mc.jarPath}`
-        : '该版本目录未找到客户端 JAR 文件';
-    }
 
     renderMcPackRows(mc);
     renderMcSchematicRows(mc);
@@ -274,16 +269,19 @@
       } else {
         actionBtn.textContent = '导入';
         actionBtn.addEventListener('click', async () => {
+          if (uiState.changingInstance || state.rendering || state.scenePreparing) return;
           actionBtn.disabled = true;
+          setBusy(true, '正在导入 MC 材质包…');
           try {
             state.packs = await window.packs.import(pack.path);
             await reloadPackResources();
-            log(`已从 MC 联动目录导入材质包：${pack.name}`, 'ok');
+            log(`已从游戏实例导入材质包：${pack.name}`, 'ok');
             setMcStatus(`已导入材质包：${pack.name}`);
-            renderMcPackRows(mc);
           } catch (err) {
             setMcStatus('导入材质包失败：' + err.message, true);
-            actionBtn.disabled = false;
+          } finally {
+            setBusy(false);
+            renderMcPackRows(mc);
           }
         });
       }
@@ -301,7 +299,7 @@
     if (!mc.hasSchematicsDir) {
       const empty = document.createElement('p');
       empty.className = 'muted small mc-empty-msg';
-      empty.textContent = '未检测到 schematics 文件夹（若尚未在游戏内保存过投影，可创建或保存后再点右上角「刷新」）。';
+      empty.textContent = '未找到 schematics 文件夹。请在游戏中保存投影后刷新。';
       host.append(empty);
       return;
     }
@@ -329,7 +327,7 @@
 
       const sub = document.createElement('p');
       sub.className = 'muted small';
-      sub.textContent = `${item.relativePath} · ${formatBytes(item.size)}`;
+      sub.textContent = `${item.relativePath}（${formatBytes(item.size)}）`;
       main.append(titleLine, sub);
 
       const openBtn = document.createElement('button');
@@ -355,10 +353,9 @@
   async function refreshMcInspection(options = {}) {
     try {
       const res = await window.mcLink.inspect(options);
-      uiState.useLinkedMcJarAssets = !!res.useLinkedMcJarAssets;
       if (res.linked && res.info) {
         uiState.mcInfo = res.info;
-        setMcStatus(`已识别：${res.info.gameVersion} · ${res.info.loader}`);
+        setMcStatus(`已识别 ${res.info.gameVersion} ${res.info.loader}`);
       } else {
         uiState.mcInfo = null;
         if (res.error) setMcStatus(`已保存路径检测失败：${res.error}`, true);
@@ -373,37 +370,68 @@
     }
   }
 
-  async function chooseMcFolder() {
-    const btn = byId('mcLinkChooseBtn');
-    if (btn) btn.disabled = true;
-    setMcStatus('正在扫描 Minecraft 目录…');
+  async function changeInstance(action) {
+    if (uiState.changingInstance) return;
+    if (state.rendering || state.scenePreparing || state.stopping || state.fileOpening) {
+      setMcStatus('请等待当前任务完成后再切换实例。', true);
+      return;
+    }
+    uiState.changingInstance = true;
+    renderMcLinkDialog();
     try {
-      const res = await window.mcLink.chooseDir();
-      if (res.canceled) {
-        setMcStatus('');
+      await window.__resourcesReady;
+      if (action === 'unlink') {
+        const editor = window.projectionEditor;
+        await editor?.settle();
+        if (editor?.dirty) await editor.flush(false);
+        await window.mcLink.unlink();
+        pendingOpen ||= state.file;
+        discardPreview();
+        state.file = null;
+        state.info = null;
+        state.clientJar = '';
+        state.defaultGameVersion = '';
+        state.resourcesLoaded = false;
+        state.engineNeedsOpen = false;
+        state.selection?.reset();
+        uiState.mcInfo = null;
+        els.fileInfo.classList.add('hidden');
+        updateFileVersionBanner(null);
+        updateSidebarLinkBadge();
+        renderPackList();
+        updateButtons();
+        els.placeholder.textContent = '请选择 Minecraft Java 游戏实例';
+        setStatus(els.placeholder.textContent, '');
+        setMcStatus('已断开连接。请选择游戏实例。');
         return;
       }
-      uiState.mcInfo = res.info;
-      updateSidebarLinkBadge();
-      renderMcLinkDialog();
-      const verText = res.info.gameVersion;
-      const schText = res.info.hasSchematicsDir ? `，检测到 ${res.info.schematics.length} 个投影` : '';
-      const msg = `已关联 MC 版本目录：${res.info.folderName}（版本 ${verText}，${res.info.resourcepacks.length} 个材质包${schText}）`;
-      log(msg, 'ok');
-      setMcStatus(msg);
-      if (res.updatedSchematic) {
-        state.info = res.updatedSchematic;
-        showFileInfo(res.updatedSchematic);
-        updateFileVersionBanner(res.updatedSchematic);
-        if (res.updatedSchematic.versionCompatibility?.hasDifferences) {
-          openVersionMappingDialog(res.updatedSchematic.versionCompatibility);
-        }
+      let directory = uiState.mcInfo?.root;
+      if (action === 'choose') {
+        const result = await window.mcLink.chooseDir();
+        if (result.canceled) return;
+        directory = result.dir;
+      }
+      setMcStatus('正在加载游戏实例的模型和贴图…');
+      await reloadPackResources(directory);
+      const result = await refreshMcInspection();
+      if (!result?.linked) return;
+      const message = '已加载 Minecraft ' + result.info.gameVersion + '（' + result.info.folderName + '）';
+      setMcStatus(message);
+      log(message, 'ok');
+      updateFileVersionBanner(state.info);
+      if (pendingOpen) {
+        byId('mcLinkDialog').close();
+        await openPendingFiles();
+      } else if (!state.file) {
+        setStatus('游戏资源已就绪，请打开投影。', 'ok');
+        els.placeholder.textContent = '打开或拖入投影文件';
       }
     } catch (err) {
       setMcStatus(err.message, true);
-      log('关联 MC 目录失败：' + err.message, 'err');
+      log('更新游戏实例失败：' + err.message, 'err');
     } finally {
-      if (btn) btn.disabled = false;
+      uiState.changingInstance = false;
+      renderMcLinkDialog();
     }
   }
 
@@ -422,13 +450,10 @@
 
     if (overview) {
       const schemVer = compat ? (compat.schematicVersionLabel || '未知版本') : '未打开投影（编辑全局默认策略）';
-      const targetVer = compat
-        ? compat.targetVersionLabel
-        : (uiState.mcInfo ? `${uiState.mcInfo.gameVersion} (已联动)` : '26.3 (内置默认)');
+      const targetVer = compat?.targetVersionLabel || uiState.mcInfo?.gameVersion || '未选择游戏实例';
       overview.innerHTML =
         `<span>投影版本：<strong>${escapeHtml(schemVer)}</strong></span>`
-        + `<span>目标版本：<strong>${escapeHtml(targetVer)}</strong></span>`
-        + `<span>渲染底座：<strong>26.3</strong></span>`;
+        + `<span>目标版本：<strong>${escapeHtml(targetVer)}</strong></span>`;
     }
 
     const items = (compat?.items && compat.items.length)
@@ -480,8 +505,8 @@
         const controls = document.createElement('div');
         controls.className = 'version-map-choices';
         const remapLabel = item.direction === 'downgrade'
-          ? `更改映射（→ ${item.toId} 适配联动版）`
-          : `更改映射（→ ${item.toId}）`;
+          ? `映射到 ${item.toId}（适配当前实例）`
+          : `映射到 ${item.toId}`;
         const legacyLabel = item.direction === 'downgrade'
           ? `按投影原样保留（${item.fromId}）`
           : `按旧版保留（${item.fromId}）`;
@@ -521,7 +546,7 @@
       if (list.length) {
         const preview = list.slice(0, 8).map(b => `${b.name} (${b.id} ×${b.count})`).join('、');
         const extra = list.length > 8 ? ` 等共 ${list.length} 种` : '';
-        unsupportedHost.textContent = `高版本提示：当前关联 MC 版本不包含以下投影方块，渲染引擎将自动使用内置 26.3 资源展示：${preview}${extra}`;
+        unsupportedHost.textContent = `当前实例缺少以下方块，部分模型或贴图可能显示异常：${preview}${extra}`;
         unsupportedHost.classList.remove('hidden');
       } else {
         unsupportedHost.textContent = '';
@@ -582,37 +607,19 @@
   }
 
   function wireEvents() {
-    byId('menuMcLink')?.addEventListener('click', async () => {
+    byId('menuMcLink')?.addEventListener('click', () => window.McVersionUi.openMcLinkDialog());
+    byId('btnSidebarMcLink')?.addEventListener('click', () => window.McVersionUi.openMcLinkDialog());
+    byId('menuLinkMcDir')?.addEventListener('click', () => {
       openModalClean(byId('mcLinkDialog'));
-      await refreshMcInspection();
-      renderMcLinkDialog();
+      changeInstance('choose');
     });
-    byId('menuLinkMcDir')?.addEventListener('click', async () => {
-      if (typeof toggleFileMenu === 'function') toggleFileMenu(false);
-      openModalClean(byId('mcLinkDialog'));
-      await chooseMcFolder();
+    byId('mcLinkDialog')?.addEventListener('cancel', event => {
+      if (uiState.changingInstance) event.preventDefault();
     });
-    byId('btnSidebarMcLink')?.addEventListener('click', async () => {
-      openModalClean(byId('mcLinkDialog'));
-      await refreshMcInspection();
-      renderMcLinkDialog();
-    });
-    byId('mcLinkClose')?.addEventListener('click', () => byId('mcLinkDialog')?.close());
-    byId('mcLinkChooseBtn')?.addEventListener('click', chooseMcFolder);
-    byId('mcLinkRefreshBtn')?.addEventListener('click', async () => {
-      setMcStatus('正在刷新检测…');
-      await refreshMcInspection({ force: true });
-    });
-    byId('mcLinkUnlinkBtn')?.addEventListener('click', async () => {
-      const res = await window.mcLink.unlink();
-      uiState.mcInfo = null;
-      uiState.useLinkedMcJarAssets = false;
-      updateSidebarLinkBadge();
-      renderMcLinkDialog();
-      setMcStatus('已取消 MC 目录联动。');
-      log('已取消 MC 本地目录联动。');
-      if (res?.reloadNeeded) await reloadPackResources();
-    });
+    byId('mcLinkClose')?.addEventListener('click', () => byId('mcLinkDialog').close());
+    byId('mcLinkChooseBtn')?.addEventListener('click', () => changeInstance('choose'));
+    byId('mcLinkRefreshBtn')?.addEventListener('click', () => changeInstance('refresh'));
+    byId('mcLinkUnlinkBtn')?.addEventListener('click', () => changeInstance('unlink'));
 
     byId('mcTabPacks')?.addEventListener('click', () => switchMcTab('packs'));
     byId('mcTabSchematics')?.addEventListener('click', () => switchMcTab('schematics'));
@@ -622,41 +629,21 @@
 
     byId('mcSyncEnabledPacksBtn')?.addEventListener('click', async () => {
       const mc = uiState.mcInfo;
-      if (!mc) return;
+      if (!mc || uiState.changingInstance || state.rendering || state.scenePreparing) return;
       const paths = mc.resourcepacks.filter(p => p.enabledInMc && !p.unsupported).map(p => p.path);
       if (!paths.length) return;
       setBusy(true, '正在同步 MC 材质包…');
       try {
         state.packs = await window.mcLink.syncPacks({ paths, mode: 'replace-mc' });
         await reloadPackResources();
-        renderMcPackRows(mc);
-        setMcStatus(`已同步 ${paths.length} 个 MC 启用材质包（顺序与游戏内一致）。`);
+        setMcStatus(`已按游戏顺序同步 ${paths.length} 个启用的材质包。`);
         log(`已同步 MC 启用材质包（${paths.length} 个）。`, 'ok');
       } catch (err) {
         setMcStatus('同步材质包失败：' + err.message, true);
         log('同步材质包失败：' + err.message, 'err');
       } finally {
         setBusy(false);
-      }
-    });
-
-    byId('mcUseJarAssets')?.addEventListener('change', async () => {
-      const input = byId('mcUseJarAssets');
-      const checked = !!input.checked;
-      input.disabled = true;
-      setBusy(true, '应用版本客户端资源…');
-      try {
-        await window.mcLink.setUseJarAssets(checked);
-        uiState.useLinkedMcJarAssets = checked;
-        await reloadPackResources();
-        log(checked ? '已启用联动 MC 版本 JAR 原版贴图/模型。' : '已恢复使用软件内置 26.3 原版贴图/模型。', 'ok');
-      } catch (err) {
-        input.checked = !checked;
-        uiState.useLinkedMcJarAssets = !checked;
-        setMcStatus('切换客户端资源失败：' + err.message, true);
-      } finally {
-        input.disabled = !uiState.mcInfo?.jarPath;
-        setBusy(false);
+        renderMcPackRows(mc);
       }
     });
 
@@ -680,7 +667,6 @@
     async initFromSettings(settings) {
       if (initialized) return;
       initialized = true;
-      uiState.useLinkedMcJarAssets = !!settings?.useLinkedMcJarAssets;
       uiState.versionMappingDefault = settings?.versionMappingDefault === 'legacy' ? 'legacy' : 'remap';
       uiState.versionMappingRules = { ...(settings?.versionMappingRules || {}) };
       uiState.versionMappingRemember = settings?.versionMappingRemember === true;
@@ -700,7 +686,8 @@
     },
     openMcLinkDialog() {
       openModalClean(byId('mcLinkDialog'));
-      return refreshMcInspection().then(() => renderMcLinkDialog());
+      renderMcLinkDialog();
+      return refreshMcInspection();
     },
     openVersionMappingDialog,
   };

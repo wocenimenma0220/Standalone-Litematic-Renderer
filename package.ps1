@@ -1,6 +1,6 @@
 ﻿# 构建包含运行时的 Windows 便携包。
 # 输出目录和 ZIP 位于 dist，解压后无需另装 Java 或 Node.js。
-#   投影预览.exe     <- double-click this
+#   投影渲染.exe     <- double-click this
 
 param(
     [string]$JdkHome = "",
@@ -11,11 +11,10 @@ param(
     [switch]$SkipRootLauncherCopy,
     [switch]$IncludeSkinCache,
     [ValidatePattern('^[\p{L}\p{N}_-]+$')]
-    [string]$PackageName = '投影预览',
+    [string]$PackageName = '投影渲染',
     [ValidatePattern('^\d+\.\d+\.\d+(\.\d+)?(-?[A-Za-z][A-Za-z0-9.-]*)?$')]
     [string]$Version = '',
     [string]$ZipName = '',
-    [string]$ClientJar = '',
     [switch]$SkipInstaller,
     [switch]$SkipPatch
 )
@@ -31,8 +30,14 @@ $releaseInfo=(& $versionNode tools/version.cjs --release-json) | ConvertFrom-Jso
 if($Version -and $Version -ne $versionInfo.display){throw '请在 webapp/package.json 修改版本并运行 node tools/version.cjs --write'}
 $Version=$versionInfo.display
 if(-not $ZipName){$ZipName=$versionInfo.zipName}
-if($ClientJar){& ./tools/prepare-resources.ps1 -ClientJar $ClientJar}
-if(-not(Test-Path 'assets/vanilla/assets/minecraft/blockstates')){throw '缺少游戏资源；可传入 -ClientJar 指定本地 Minecraft Java 客户端 JAR'}
+
+# 旧工作区可能还保留游戏资源。便携版和补丁只带材料清单所需的堆叠数表。
+function Copy-ItemStacks {
+    param([string]$SourceRoot, [string]$DestinationRoot)
+    $assetDir = Join-Path $DestinationRoot 'assets'
+    New-Item -ItemType Directory -Path $assetDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'assets/item-stacks.json') -Destination $assetDir
+}
 
 function Remove-BuildDirectory {
     param([string]$Path)
@@ -92,15 +97,15 @@ Write-Host "      $($sources.Count) source files"
 if ($LASTEXITCODE -ne 0) { throw "javac failed" }
 
 
-Write-Host "`n[2/7] Building the root launcher (投影预览.exe)..."
+Write-Host "`n[2/7] Building the root launcher (投影渲染.exe)..."
 $launcherDir = Join-Path $ProjectRoot 'tools\launcher'
-$launcherExe = Join-Path $launcherDir 'bin\投影预览.exe'
+$launcherExe = Join-Path $launcherDir 'bin\投影渲染.exe'
 # 在同一 PowerShell 进程构建启动器，无需另启脚本宿主。
 
 & (Join-Path $launcherDir 'build-launcher.ps1') -OutDir (Join-Path $launcherDir 'bin') | Out-Host
 if (-not (Test-Path $launcherExe)) { throw "launcher build produced no exe" }
 if (-not $SkipRootLauncherCopy) {
-    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $ProjectRoot '投影预览.exe') -Force
+    Copy-Item -LiteralPath $launcherExe -Destination (Join-Path $ProjectRoot '投影渲染.exe') -Force
 }
 
 
@@ -130,11 +135,12 @@ Write-Host "`n[4/7] Staging the package..."
 Remove-BuildDirectory $stageDir
 New-Item -ItemType Directory -Path $stageDir | Out-Null
 
-foreach ($item in @('bin', 'runtime', 'assets')) {
+foreach ($item in @('bin', 'runtime')) {
     $src = Join-Path $ProjectRoot $item
     if (-not (Test-Path $src)) { throw "missing $item" }
     Copy-Item $src -Destination $stageDir -Recurse
 }
+Copy-ItemStacks -SourceRoot $ProjectRoot -DestinationRoot $stageDir
 New-Item -ItemType Directory -Path (Join-Path $stageDir 'renders') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $stageDir 'logs') -Force | Out-Null
 
@@ -211,7 +217,7 @@ foreach ($part in @('bin', 'runtime', 'assets', 'webapp')) {
         Write-Host ("        {0,-8} {1,8:N1} MB" -f $part, ($s / 1MB))
     }
 }
-$exeInfo = Get-Item (Join-Path $stageDir '投影预览.exe')
+$exeInfo = Get-Item (Join-Path $stageDir '投影渲染.exe')
 Write-Host ("        {0,-8} {1,8:N1} MB  (sha256 {2})" -f 'exe', ($exeInfo.Length / 1MB),
     (Get-FileHash $exeInfo.FullName -Algorithm SHA256).Hash)
 
@@ -246,12 +252,7 @@ if (-not $SkipElectron) {
             if ($item.Name -eq 'node_modules') { continue }
             Copy-Item -LiteralPath $item.FullName -Destination (Join-Path $patchWebapp $item.Name) -Recurse
         }
-        $stageBuiltinAssets = Join-Path $stageDir 'assets\builtin'
-        if (Test-Path -LiteralPath $stageBuiltinAssets) {
-            $patchAssetsBuiltin = Join-Path $patchStage 'assets\builtin'
-            New-Item -ItemType Directory -Path (Split-Path -Parent $patchAssetsBuiltin) -Force | Out-Null
-            Copy-Item -LiteralPath $stageBuiltinAssets -Destination $patchAssetsBuiltin -Recurse
-        }
+        Copy-ItemStacks -SourceRoot $stageDir -DestinationRoot $patchStage
         $patchMeta = [ordered]@{
             version = $releaseInfo.version
             display = $releaseInfo.display
@@ -308,7 +309,7 @@ if (-not $SkipElectron) {
         publishedAt = [DateTime]::UtcNow.ToString('o')
         runtimeSignature = $releaseInfo.runtimeSignature
         releaseUrl = "https://github.com/$($releaseInfo.repo)/releases/tag/$tag"
-        notes = "投影预览 $($releaseInfo.display) 更新发布（安装版支持应用内自动校验补丁更新，便携 ZIP 版请在发布页下载最新压缩包）。"
+        notes = "投影渲染 $($releaseInfo.display) UI 更新和 Bug 修复。首次使用请在「游戏实例」中选择本地 Minecraft Java 版目录。"
         portable = [ordered]@{
             name = $zipFileName
             url = "https://github.com/$($releaseInfo.repo)/releases/download/$tag/$zipFileName"

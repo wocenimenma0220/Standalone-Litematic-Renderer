@@ -16,7 +16,7 @@ public class SectionOcclusionRegression {
         var doorway=new SectionVisibility();for(int y=0;y<16;y++)for(int z=0;z<16;z++)if(y!=8||z!=8)doorway.setSolid(8,y,z);doorway.compile();
         if((doorway.sections.values().iterator().next().exits[4]&32)==0)throw new AssertionError("doorway did not connect faces");
         try(var engine=new RenderEngine(root)) {
-            engine.loadResources(root.resolve("assets/vanilla"));
+            engine.loadResources(engine.defaultPackRoot());
             for(int mode=0;mode<4;mode++) {
                 int sx=80,sy=32,sz=32;long[] data=new long[(sx*sy*sz*2+63)/64];
                 for(int y=0;y<sy;y++)for(int z=0;z<sz;z++)for(int x=0;x<sx;x++) {

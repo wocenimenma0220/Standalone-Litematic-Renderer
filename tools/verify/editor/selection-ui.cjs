@@ -5,7 +5,8 @@ process.on('uncaughtException',error=>{fs.writeFileSync(path.join(out,'result.js
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 BrowserWindow.prototype.show=function(){this.setPosition(-20000,-20000,false);this.showInactive();};
 const settingsModule=require(path.join(root,'webapp/ui-settings')),OriginalSettings=settingsModule.UiSettings;
-fs.mkdirSync(path.join(out,'settings'),{recursive:true});fs.writeFileSync(path.join(out,'settings/ui.json'),JSON.stringify({hideWelcome:true,projectionMode:'full',clearCacheOnExit:false}));
+const {linkedMcDir} = JSON.parse(fs.readFileSync(path.join(sourceRoot,'settings/ui.json'),'utf8'));
+fs.mkdirSync(path.join(out,'settings'),{recursive:true});fs.writeFileSync(path.join(out,'settings/ui.json'),JSON.stringify({linkedMcDir,versionMappingRemember:true,projectionMode:'full',clearCacheOnExit:false}));
 settingsModule.UiSettings=class extends OriginalSettings{constructor(){super(out);}};
 app.once('browser-window-created',(_event,win)=>{
  win.webContents.setBackgroundThrottling(false);
@@ -16,11 +17,16 @@ app.once('browser-window-created',(_event,win)=>{
     const until=async(fn,message)=>{const end=Date.now()+120000;while(!fn()){if(Date.now()>end)throw Error(message);await wait(30);}};
     const key=code=>document.body.dispatchEvent(new KeyboardEvent('keydown',{code,key:code.replace('Key',''),bubbles:true,cancelable:true}));
     const pixels=()=>{const v=state.view,g=v.gl,p=new Uint8Array(v.canvas.width*v.canvas.height*4);g.readPixels(0,0,v.canvas.width,v.canvas.height,g.RGBA,g.UNSIGNED_BYTE,p);return p;};
-    await window.__uiReady;await window.engine.loadResources(null);await loadFile(${JSON.stringify(path.join(sourceRoot,'tools/verify/feature-output/water-trapdoors.litematic'))});
+    await window.__uiReady;await window.__resourcesReady;
+    check(state.resourcesLoaded,'A linked Minecraft instance is required');
+    await loadFile(${JSON.stringify(path.join(sourceRoot,'tools/verify/feature-output/water-trapdoors.litematic'))});
     await until(()=>state.viewReady&&!state.rendering&&!state.scenePreparing,'preview timeout');
     check(!state.view.stream,'small projection did not load completely');
     key('KeyB');check(state.selection.enabled,'B did not enable selection');
     check(!state.selection.renderEnabled&&!state.selection.bounds(selectionWorld()),'tool also enabled rendering');toggleSelectionRender(true);
+    check($('debugConsole').classList.contains('hidden'),'console visible by default');
+    $('openCommand').click();
+    check(document.activeElement===selectionUi.command && selectionUi.bar.getClientRects().length,'command button did not reveal and focus the input');
     check(selectionUi.bar.closest('.console')&&selectionUi.bar.getBoundingClientRect().top>=els.log.getBoundingClientRect().bottom,'command input is not docked below the log');
     selectionUi.command.focus();selectionUi.command.value='//select 1 2 1 6';selectionUi.command.dispatchEvent(new KeyboardEvent('keydown',{code:'Enter',key:'Enter',bubbles:true,cancelable:true}));
     await until(()=>!commandRunning&&state.selection.corners[0],'direct command input failed');check(selectionUi.command.value===''&&document.activeElement===selectionUi.command,'successful command did not leave the console ready for another command');

@@ -22,7 +22,7 @@ public final class RenderingControlsRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),out=root.resolve("tools/verify/feature-output");Files.createDirectories(out);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var colors=new Colormaps();colors.load(resources);
             int tested=0;
             for(String[] resource:resources.listResources("blockstates",".json")) {

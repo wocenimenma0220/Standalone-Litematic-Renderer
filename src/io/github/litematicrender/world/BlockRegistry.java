@@ -26,7 +26,10 @@ public final class BlockRegistry {
             BlockProperty[] props = properties.values().toArray(BlockProperty[]::new);
             int[] defaults = new int[props.length];
             for (int i = 0; i < props.length; i++) defaults[i] = 0;
-            this.defaultState = new BlockState(id, props, defaults);
+            BlockState state = new BlockState(id, props, defaults);
+            if (MODELLESS_BLOCKS.contains(id)) state = state.tryWith("type", "single").tryWith("facing", "north");
+            if (id.endsWith("shulker_box")) state = state.tryWith("facing", "up");
+            this.defaultState = state;
         }
 
         public BlockState state(Map<String, String> values) {
@@ -131,6 +134,9 @@ public final class BlockRegistry {
             }
         }
 
+        if (blockId.endsWith("shulker_box")) {
+            propValues.putIfAbsent("facing", valuesFor(List.of("up", "down", "north", "south", "east", "west")));
+        }
         if (blockId.equals("minecraft:decorated_pot")) {
             propValues.putIfAbsent("facing", valuesFor(List.of("north","east","south","west")));
             propValues.putIfAbsent("cracked", valuesFor(List.of("false","true")));

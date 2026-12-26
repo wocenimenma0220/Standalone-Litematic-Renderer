@@ -7,7 +7,7 @@ import java.util.*;
 public class CompactLightRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath();System.setProperty("litematicrender.home",root.toString());
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var shapes=new BlockShape(baker,atlas);
             int sx=35,sy=34,sz=33;var cells=new BlockState[sx*sy*sz];Arrays.fill(cells,BlockState.air());var random=new Random(8932);
             String[] names={"stone","water","oak_leaves","torch","glass"};

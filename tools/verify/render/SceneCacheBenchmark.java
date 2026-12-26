@@ -21,7 +21,7 @@ public class SceneCacheBenchmark {
         Path home=Path.of(args[0]).toAbsolutePath();
         System.setProperty("litematicrender.home",home.toString());
         System.setProperty("litematicrender.skins.offline","true");
-        try (var resources=CliRenderer.openResources(home.resolve("assets/vanilla"),home)) {
+        try (var resources=CliRenderer.openResources(home)) {
             var registry=BlockRegistry.load(resources); var baker=new ModelBaker(resources,registry);
             var colors=new Colormaps(); colors.load(resources); var atlas=SpriteAtlas.load(resources,"blocks");
             var schematic=LitematicaSchematic.load(Path.of(args[1])); schematic.materialize(registry);

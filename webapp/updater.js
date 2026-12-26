@@ -69,11 +69,11 @@ function readPackageMetadata(home) {
     const electronVersion = String(pkg?.dependencies?.electron || '44.7.0').replace(/^[^0-9]*/, '') || '44.7.0';
     return {
       version: String(pkg?.version || '0.0.0'),
-      productName: String(pkg?.productName || '投影预览'),
+      productName: String(pkg?.productName || '投影渲染'),
       runtimeSignature: `electron-${electronVersion}-java-21`,
     };
   } catch {
-    return { version: '0.0.0', productName: '投影预览', runtimeSignature: 'electron-44.7.0-java-21' };
+    return { version: '0.0.0', productName: '投影渲染', runtimeSignature: 'electron-44.7.0-java-21' };
   }
 }
 

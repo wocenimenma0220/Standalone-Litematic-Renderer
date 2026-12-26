@@ -337,7 +337,7 @@ public final class FontRenderer {
 
     private void readUnihex(FontSet set, Map<String, Object> p) throws IOException {
         byte[] zip = resource(MiniJson.asString(p.get("hex_file"), ""), "", "");
-        if (zip == null) throw new IOException("Missing bundled Unihex file");
+        if (zip == null) throw new IOException("Missing Unihex font resource");
         List<SizeOverride> overrides = new ArrayList<>();
         var rawOverrides = MiniJson.asArray(p.get("size_overrides"));
         if (rawOverrides != null) {

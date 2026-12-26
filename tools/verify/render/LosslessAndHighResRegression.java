@@ -224,7 +224,7 @@ public final class LosslessAndHighResRegression {
         System.setProperty("litematicrender.home", vanillaHome.toString());
         System.setProperty("litematicrender.skins.offline", "true");
         try (RenderEngine engine = new RenderEngine(vanillaHome)) {
-            engine.loadResources(engine.defaultPackRoot());
+            engine.loadResources(vanillaHome.resolve("assets/vanilla"));
             engine.open(schemFile);
 
             Path png16k = root.resolve("export-16384.png");

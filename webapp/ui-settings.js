@@ -10,7 +10,7 @@ const {cleanInventory}=require('./renderer/editor-inventory');
 const { normalizeSheetStyle } = require('./sheet-style');
 const BACKGROUND_LIMIT = 10 * 1024 * 1024;
 const SHEET_ASSET_EXTS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
-const BACKGROUND_MODES = new Set(['checker', 'sky', 'white', 'dark', 'image', 'color']);
+const BACKGROUND_MODES = new Set(['studio', 'checker', 'sky', 'white', 'dark', 'image', 'color']);
 const AUTHOR_URL = 'https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&vd_source=d1e157c09b3321a7ecaf103abcde1586';
 
 function cleanMappingRules(raw) {
@@ -37,7 +37,7 @@ class UiSettings {
       try { stored = JSON.parse(await fs.readFile(this.file, 'utf8')) || {}; } catch {   }
       this.state = {
         hideWelcome: stored.hideWelcome === true,
-        consoleHidden: stored.consoleHidden === true,
+        consoleHidden: stored.consoleHidden !== false,
         keybindings:cleanShortcutBindings(stored.keybindings),
         editorInventory:cleanInventory(stored.editorInventory),
         sidebarCollapsed: stored.sidebarCollapsed === true,
@@ -61,11 +61,10 @@ class UiSettings {
         sheetStyle: normalizeSheetStyle(stored.sheetStyle),
         ignoredUpdateVersion: typeof stored.ignoredUpdateVersion === 'string' ? stored.ignoredUpdateVersion : '',
         linkedMcDir: typeof stored.linkedMcDir === 'string' ? stored.linkedMcDir : '',
-        useLinkedMcJarAssets: stored.useLinkedMcJarAssets === true,
         versionMappingDefault: stored.versionMappingDefault === 'legacy' ? 'legacy' : 'remap',
         versionMappingRules: cleanMappingRules(stored.versionMappingRules),
         versionMappingRemember: stored.versionMappingRemember === true,
-        backgroundMode: BACKGROUND_MODES.has(stored.backgroundMode) ? stored.backgroundMode : 'checker',
+        backgroundMode: BACKGROUND_MODES.has(stored.backgroundMode) ? stored.backgroundMode : 'studio',
         backgroundName: typeof stored.backgroundName === 'string' ? stored.backgroundName : '',
         backgroundColor: /^#[0-9a-f]{6}$/i.test(stored.backgroundColor) ? stored.backgroundColor : '#ffffff',
       };
@@ -117,7 +116,6 @@ class UiSettings {
       sheetAssets: await this.readSheetAssets(),
       ignoredUpdateVersion: stored.ignoredUpdateVersion,
       linkedMcDir: stored.linkedMcDir,
-      useLinkedMcJarAssets: stored.useLinkedMcJarAssets,
       versionMappingDefault: stored.versionMappingDefault,
       versionMappingRules: stored.versionMappingRules,
       versionMappingRemember: stored.versionMappingRemember,
@@ -158,7 +156,7 @@ class UiSettings {
   async renderParams(params) {
     const result = { ...params };
     delete result.backgroundImage;
-    if (result.transparent === true || result.backgroundMode === 'checker') {
+    if (result.transparent === true || ['studio', 'checker'].includes(result.backgroundMode)) {
       result.transparent = true;
       delete result.background;
     }

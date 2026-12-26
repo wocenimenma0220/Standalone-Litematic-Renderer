@@ -12,12 +12,12 @@
     { id: 'iso_wiki',         label: '等轴反向 (135° / 35.3°)', short: '等轴反向', yaw: 135,  slant: 35.264, aliases: ['iso_wiki'] },
     { id: 'iso_back',         label: '等轴对角 (225° / 35.3°)', short: '等轴对角', yaw: 225,  slant: 35.264, aliases: ['iso_back', 'iso_reverse', 'isometric_reverse'] },
     { id: 'iso_west',         label: '等轴侧向 (315° / 35.3°)', short: '等轴侧向', yaw: 315,  slant: 35.264, aliases: ['iso_west'] },
-    { id: 'front',            label: '正视 · 北向 (0° / 0°)',   short: '正视(北)', yaw: 0,    slant: 0,      aliases: ['front', 'north', 'side_north'] },
-    { id: 'right',            label: '右视 · 东向 (90° / 0°)',  short: '右视(东)', yaw: 90,   slant: 0,      aliases: ['right', 'east', 'side_east'] },
-    { id: 'back',             label: '背视 · 南向 (180° / 0°)', short: '背视(南)', yaw: 180,  slant: 0,      aliases: ['back', 'south', 'side_south'] },
-    { id: 'left',             label: '左视 · 西向 (270° / 0°)', short: '左视(西)', yaw: 270,  slant: 0,      aliases: ['left', 'west', 'side_west'] },
-    { id: 'top',              label: '俯视 · 顶面 (0° / 89°)',  short: '俯视(顶)', yaw: 0,    slant: 89,     aliases: ['top', 'above', 'side_above'] },
-    { id: 'bottom',           label: '仰视 · 底面 (0° / -89°)', short: '仰视(底)', yaw: 0,    slant: -89,    aliases: ['bottom', 'below', 'side_below'] },
+    { id: 'front',            label: '正视  北向 (0° / 0°)',   short: '正视(北)', yaw: 0,    slant: 0,      aliases: ['front', 'north', 'side_north'] },
+    { id: 'right',            label: '右视  东向 (90° / 0°)',  short: '右视(东)', yaw: 90,   slant: 0,      aliases: ['right', 'east', 'side_east'] },
+    { id: 'back',             label: '背视  南向 (180° / 0°)', short: '背视(南)', yaw: 180,  slant: 0,      aliases: ['back', 'south', 'side_south'] },
+    { id: 'left',             label: '左视  西向 (270° / 0°)', short: '左视(西)', yaw: 270,  slant: 0,      aliases: ['left', 'west', 'side_west'] },
+    { id: 'top',              label: '俯视  顶面 (0° / 89°)',  short: '俯视(顶)', yaw: 0,    slant: 89,     aliases: ['top', 'above', 'side_above'] },
+    { id: 'bottom',           label: '仰视  底面 (0° / -89°)', short: '仰视(底)', yaw: 0,    slant: -89,    aliases: ['bottom', 'below', 'side_below'] },
   ];
 
   const BY_KEY = new Map();

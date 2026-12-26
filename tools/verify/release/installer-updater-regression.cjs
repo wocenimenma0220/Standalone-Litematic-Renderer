@@ -196,16 +196,16 @@ async function run() {
     fs.writeFileSync(path.join(miniStage, 'webapp/node_modules/keep-electron.txt'), 'electron-untouched');
     buildDummyExe(path.join(miniStage, 'webapp/node_modules/electron/dist/electron.exe'));
 
-    // Copy real compiled 投影预览.exe from tools/launcher/bin (building if missing or stale)
+    // Copy real compiled 投影渲染.exe from tools/launcher/bin (building if missing or stale)
     const launcherCs = path.join(repo, 'tools/launcher/Launcher.cs');
-    const launcherSrc = path.join(repo, 'tools/launcher/bin/投影预览.exe');
+    const launcherSrc = path.join(repo, 'tools/launcher/bin/投影渲染.exe');
     if (!fs.existsSync(launcherSrc) || fs.statSync(launcherCs).mtimeMs > fs.statSync(launcherSrc).mtimeMs) {
       execFileSync('powershell.exe', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(repo, 'tools/launcher/build-launcher.ps1'),
       ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     }
     assert.equal(fs.existsSync(launcherSrc), true, 'Missing built launcher exe: ' + launcherSrc);
-    fs.copyFileSync(launcherSrc, path.join(miniStage, '投影预览.exe'));
+    fs.copyFileSync(launcherSrc, path.join(miniStage, '投影渲染.exe'));
 
     const miniPayloadZip = path.join(outputRoot, 'mini-payload.zip');
     createZipFromDir(miniStage, miniPayloadZip);
@@ -223,12 +223,12 @@ async function run() {
     const distInfo = readDistribution(installedHome);
     assert.equal(distInfo.mode, 'installer');
     assert.equal(distInfo.canPatch, true);
-    assert.equal(fs.existsSync(path.join(installedHome, '卸载投影预览.exe')), true);
+    assert.equal(fs.existsSync(path.join(installedHome, '卸载投影渲染.exe')), true);
     assert.equal(fs.existsSync(path.join(installedHome, 'install-manifest.json')), true);
 
     // Verify isolated registry uninstall & .litematic association entries were written cleanly
     const uReg1 = inspectReg(`${testRegRoot}\\Uninstall\\LiteKindaProjectionPreview`, ['DisplayName', 'DisplayVersion', 'InstallLocation', 'UninstallString', 'EstimatedSize']);
-    assert(uReg1 && uReg1.DisplayName === '投影预览');
+    assert(uReg1 && uReg1.DisplayName === '投影渲染');
     assert.equal(uReg1.DisplayVersion, rel.display);
     assert.equal(uReg1.InstallLocation, installedHome);
     assert(uReg1.EstimatedSize >= 1);
@@ -236,7 +236,7 @@ async function run() {
     assert.equal(extReg1?.[''], 'LiteKinda.ProjectionPreview');
     const progCmd1 = inspectReg(`${testRegRoot}\\Classes\\LiteKinda.ProjectionPreview\\shell\\open\\command`, ['']);
     assert(progCmd1?.['']?.includes(installedHome));
-    const appCmd1 = inspectReg(`${testRegRoot}\\Classes\\Applications\\投影预览.exe\\shell\\open\\command`, ['']);
+    const appCmd1 = inspectReg(`${testRegRoot}\\Classes\\Applications\\投影渲染.exe\\shell\\open\\command`, ['']);
     assert(appCmd1?.['']?.includes(installedHome));
     const regApp1 = inspectReg(`${testRegRoot}\\RegisteredApplications`, ['LiteKindaProjectionPreview']);
     assert.equal(regApp1?.LiteKindaProjectionPreview, `${testRegRoot}\\LiteKinda\\ProjectionPreview\\Capabilities`);
@@ -266,8 +266,8 @@ async function run() {
     assert.equal(staged.status, 'staged');
     assert.equal(fs.existsSync(path.join(installedHome, 'updates/pending-update.json')), true);
 
-    // 4. Execute REAL compiled 投影预览.exe --apply-update to apply patch & launch dummy electron.exe cleanly
-    execFileSync(path.join(installedHome, '投影预览.exe'), ['--apply-update'], {
+    // 4. Execute REAL compiled 投影渲染.exe --apply-update to apply patch & launch dummy electron.exe cleanly
+    execFileSync(path.join(installedHome, '投影渲染.exe'), ['--apply-update'], {
       cwd: installedHome,
       windowsHide: true,
     });
@@ -287,11 +287,11 @@ async function run() {
     assert.equal(backups.length, 1, 'Expected 1 rollback backup folder');
 
     // 5. Verify second install (Chinese directory) + ownership-protected uninstall + --repair + clean uninstall
-    const cnHome = path.join(outputRoot, '中文目录安装', '投影预览');
+    const cnHome = path.join(outputRoot, '中文目录安装', '投影渲染');
     execFileSync(setupExe, ['--silent', '--dir', cnHome, '--no-shortcuts', '--no-launch', '--reg-root', testRegRoot], { windowsHide: true });
 
     // Uninstalling installedHome must NOT delete cnHome's active registry entries or .litematic association
-    execFileSync(path.join(installedHome, '卸载投影预览.exe'), ['--uninstall', '--silent', '--reg-root', testRegRoot], {
+    execFileSync(path.join(installedHome, '卸载投影渲染.exe'), ['--uninstall', '--silent', '--reg-root', testRegRoot], {
       cwd: outputRoot,
       windowsHide: true,
     });
@@ -303,7 +303,7 @@ async function run() {
     // Simulate missing Uninstall entry and verify --repair restores it with install-manifest version
     deleteRegTree(`${testRegRoot}\\Uninstall`);
     assert.equal(inspectReg(`${testRegRoot}\\Uninstall\\LiteKindaProjectionPreview`, ['InstallLocation']), null);
-    execFileSync(path.join(cnHome, '卸载投影预览.exe'), ['--repair', '--silent', '--no-shortcuts', '--reg-root', testRegRoot], {
+    execFileSync(path.join(cnHome, '卸载投影渲染.exe'), ['--repair', '--silent', '--no-shortcuts', '--reg-root', testRegRoot], {
       cwd: outputRoot,
       windowsHide: true,
     });
@@ -312,7 +312,7 @@ async function run() {
     assert.equal(repairedReg?.DisplayVersion, rel.display);
 
     // Uninstalling owning cnHome MUST cleanly remove isolated registry & association entries
-    execFileSync(path.join(cnHome, '卸载投影预览.exe'), ['--uninstall', '--silent', '--reg-root', testRegRoot], {
+    execFileSync(path.join(cnHome, '卸载投影渲染.exe'), ['--uninstall', '--silent', '--reg-root', testRegRoot], {
       cwd: outputRoot,
       windowsHide: true,
     });

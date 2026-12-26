@@ -415,7 +415,8 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
             var volume=new SparseLightVolume((int)spanX,(int)spanY,(int)spanZ,this.shapes,this.realLighting,streaming?(x,y,z)->lightBlockAt(x+fMinX,y+fMinY,z+fMinZ):null);
             for(int i=0;i<this.regions.size();i++) {
                 var region=this.regions.get(i);var offset=this.regionOffsets.get(i);
-                region.blocks.forEachNonAir((x,y,z,state)->volume.put(offset[0]+x-fMinX,offset[1]+y-fMinY,offset[2]+z-fMinZ,state));
+                forEachBlock(region, offset, (x, y, z, state) ->
+                    volume.put(offset[0] + x - fMinX, offset[1] + y - fMinY, offset[2] + z - fMinZ, state));
             }
             volume.compute();this.light=volume;return;
         }
@@ -515,9 +516,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
 
     private void prepareSkins() {
         if(this.skins!=null)return;
-        String configured = System.getProperty("litematicrender.home");
-        java.nio.file.Path home = configured == null ? this.baker.resources().vanillaRoot().toAbsolutePath().getParent().getParent()
-            : java.nio.file.Path.of(configured);
+        var home = java.nio.file.Path.of(System.getProperty("litematicrender.home", ".")).toAbsolutePath();
         this.skins = new io.github.litematicrender.render.skin.SkinResolver(home);
         java.util.List<io.github.litematicrender.nbt.NbtCompound> profiles = new java.util.ArrayList<>();
         for (var region : this.regions) {
@@ -548,13 +547,9 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
             emitOwned(mesh,x,y,z,() -> {
             if (pot) {
                 var nbt = region.blockEntities.get(LitematicaSchematic.pack(lx,ly,lz));
-                int rotation = switch (String.valueOf(state.getValue("facing"))) {
-                    case "east" -> 90; case "south" -> 180; case "west" -> 270; default -> 0;
-                };
-                this.emitModel(mesh,this.baker.bake("minecraft:block/litematicrender_ebe_decorated_pot_base",0,rotation,0,false),state,x,y,z);
-                String[] sides = {"north","west","east","south"};
-                var patterns = BlockEntityData.potPatterns(nbt);
-                for (int i=0;i<4;i++) this.emitModel(mesh,this.baker.bake("minecraft:block/litematicrender_pot_"+sides[i]+"_"+patterns.get(i),0,rotation,0,false),state,x,y,z);
+                for (var model : this.baker.decoratedPot(state, BlockEntityData.potPatterns(nbt))) {
+                    this.emitModel(mesh, model, state, x, y, z);
+                }
             } else if (head) {
                 var nbt = region.blockEntities.get(LitematicaSchematic.pack(lx,ly,lz));
                 var skin = state.blockId.equals("minecraft:player_head") || state.blockId.equals("minecraft:player_wall_head")

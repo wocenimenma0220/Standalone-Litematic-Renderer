@@ -12,7 +12,7 @@ public class WorldRenderProfile {
         Path root=Path.of(args[0]),file=Path.of(args[1]),output=Path.of(args[2]);Files.createDirectories(output);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
         long start=System.nanoTime();
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             System.out.println("resourcesMillis="+(System.nanoTime()-start)/1e6);start=System.nanoTime();
             var schematic=LitematicaSchematic.load(file);schematic.materialize(registry);

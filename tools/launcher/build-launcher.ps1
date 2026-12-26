@@ -1,4 +1,4 @@
-﻿# 构建便携包根目录的统一启动器：投影预览.exe。
+﻿# 构建便携包根目录的统一启动器：投影渲染.exe。
 # 使用 Windows 自带的 .NET Framework C# 编译器，无需 SDK、NuGet 或网络。
 
 # 启动器仅解析路径并启动包内 Electron 或 Java。
@@ -23,7 +23,7 @@ $src = Join-Path $PSScriptRoot 'Launcher.cs'
 if (-not (Test-Path $src)) { throw "Missing $src" }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
-$exe = Join-Path $OutDir '投影预览.exe'
+$exe = Join-Path $OutDir '投影渲染.exe'
 $versionNode=if(Test-Path -LiteralPath (Join-Path $PSScriptRoot '../node/node.exe')){Join-Path $PSScriptRoot '../node/node.exe'}else{(Get-Command node -ErrorAction Stop).Source}
 $versionJson=& $versionNode (Join-Path $PSScriptRoot '../version.cjs') --json
 if($LASTEXITCODE -ne 0){throw 'Version metadata is out of sync'}

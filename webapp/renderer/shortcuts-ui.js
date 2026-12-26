@@ -3,14 +3,18 @@ let bindingCaptureAction=null;
 const keysDialog=$('shortcutDialog'),commandsDialog=$('commandsDialog');
 function refreshShortcutHints(){
   window.projectionEditor?.refreshHints();
-  els.flyBtn.textContent=`${state.fly?'退出':'进入'}漫游 (${shortcutHint('fly')})`;
-  els.fullscreen.textContent=`${state.fullscreen?'退出全屏':'全屏'} (${shortcutHint('fullscreen')})`;
-  selectionUi.enabled.parentElement.lastChild.textContent=`选择渲染工具 (${shortcutHint('selection')})`;
-  $('openCommand').textContent=`输入指令 (${shortcutHint('command')})`;
-  selectionUi.command.placeholder=`输入 / 查看全局指令或 // 选区指令（${shortcutHint('command')} 聚焦，Tab 补全）`;
-  selectionUi.command.title=`${shortcutHint('submit')} 执行，${shortcutHint('close')} 返回预览`;
-  els.flyHint.textContent=`${shortcutHint('forward')} / ${shortcutHint('left')} / ${shortcutHint('backward')} / ${shortcutHint('right')} 移动，${shortcutHint('up')} 上升，${shortcutHint('down')} 下降，${shortcutHint('boost')} 加速；移动鼠标转向，${shortcutHint('close')} 释放鼠标，${shortcutHint('fly')} 退出漫游。`;
-  $('selectionHelp').textContent=`开启后 ${shortcutHint('corner1')} 选角点 1，${shortcutHint('corner2')} 选角点 2，也可在“移动角点”中切换；${shortcutHint('nudge')}＋滚轮每格移动一个方块，上滚沿观察方向、下滚反向。抬头或低头超过 60° 时上下移动，逐层模式切换高度。漫游照常，选择优先。`;
+  els.flyBtn.title = `${shortcutHint('fly')} 切换漫游`;
+  els.fullscreen.title = `${shortcutHint('fullscreen')} 切换全屏，${shortcutHint('close')} 退出`;
+  selectionUi.enabled.parentElement.title = `${shortcutHint('selection')} 切换选点工具`;
+  $('openCommand').title = `${shortcutHint('command')} 输入指令`;
+  selectionUi.command.placeholder = '输入 / 查看全局指令，// 查看选区指令';
+  selectionUi.command.title = `${shortcutHint('command')} 聚焦，Tab 补全，${shortcutHint('submit')} 执行，${shortcutHint('close')} 返回预览`;
+  const movement = ['forward', 'left', 'backward', 'right'].map(shortcutHint).join(' ');
+  els.flyHint.textContent = `${movement} 移动，${shortcutHint('up')} 上升，${shortcutHint('down')} 下降`;
+  els.flyHint.title = `鼠标转向，${shortcutHint('boost')} 加速，${shortcutHint('close')} 释放鼠标，${shortcutHint('fly')} 退出漫游`;
+  const help = $('selectionHelp');
+  help.textContent = `${shortcutHint('corner1')} 设角点 1，${shortcutHint('corner2')} 设角点 2`;
+  help.title = `${shortcutHint('nudge')}＋滚轮沿视线移动角点，每次一格，上滚向前，下滚向后。俯仰超过 60° 时垂直移动，逐层模式下切换高度。漫游时优先选点。`;
   updateSelectionUi();
 }
 function renderShortcutRows(){
@@ -18,14 +22,14 @@ function renderShortcutRows(){
   for(const [action,label]of SHORTCUT_ACTIONS){
     const row=document.createElement('div');row.className='shortcut-row';const name=document.createElement('span');name.textContent=label;
     const button=document.createElement('button');button.type='button';button.dataset.action=action;button.textContent=bindingCaptureAction===action?'请按新键…':shortcutHint(action);
-    button.addEventListener('click',()=>{bindingCaptureAction=action;$('cancelBinding').classList.remove('hidden');$('shortcutFeedback').textContent='等待新按键；点击“取消本次绑定”退出。';renderShortcutRows();});row.append(name,button);rows.append(row);
+    button.addEventListener('click',()=>{bindingCaptureAction=action;$('cancelBinding').classList.remove('hidden');$('shortcutFeedback').textContent='请按新键或取消绑定。';renderShortcutRows();});row.append(name,button);rows.append(row);
   }
 }
 function cancelBinding(){bindingCaptureAction=null;$('cancelBinding').classList.add('hidden');renderShortcutRows();}
 async function bindShortcut(action,code){
   if(!validShortcut(code)){$('shortcutFeedback').textContent='该按键暂不支持，请换一个。';return;}
   if(code.startsWith('Mouse')&&!['corner1','corner2','inspect'].includes(action)){$('shortcutFeedback').textContent='这个操作请选择键盘按键。';return;}
-  if(code.startsWith('Wheel')&&!wheelShortcutAction(action)){$('shortcutFeedback').textContent='滚轮可用于更改投影的物品选择和背包操作。';return;}
+  if(code.startsWith('Wheel')&&!wheelShortcutAction(action)){$('shortcutFeedback').textContent='滚轮仅用于投影编辑。';return;}
   const separateScope=id=>id==='inspect'&&['corner1','corner2'].includes(action)||action==='inspect'&&['corner1','corner2'].includes(id);
   const conflict=SHORTCUT_ACTIONS.find(([id])=>id!==action&&!separateScope(id)&&shortcutBindings[id].includes(code));
   if(conflict){$('shortcutFeedback').textContent=`${shortcutLabel(code)} 已用于“${conflict[1]}”，请先修改该项或选择其他键。`;return;}
@@ -50,7 +54,7 @@ const specs = window.CommandRouter?.specs || [
 ];
 const rowsHost = $('commandRows');
 rowsHost.replaceChildren();
-for (const [groupId, heading] of [['level1', '一级指令（/ 全局控制）'], ['level2', '二级指令（// 选区与批量编辑）']]) {
+for (const [groupId, heading] of [['level1', '/ 全局指令'], ['level2', '// 选区与批量编辑']]) {
   const items = specs.filter(item => item.group === groupId);
   if (!items.length) continue;
   const title = document.createElement('div');

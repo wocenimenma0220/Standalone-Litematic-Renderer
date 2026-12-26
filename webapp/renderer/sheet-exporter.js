@@ -512,7 +512,7 @@
       }
 
       if (style.showAngleBadges) {
-        const badge = `${p.tag} · ${p.spec.short} (${Math.round(p.spec.yaw)}° / ${Math.round(p.spec.slant)}°)`;
+        const badge = `${p.tag} ${p.spec.short} (${Math.round(p.spec.yaw)}° / ${Math.round(p.spec.slant)}°)`;
         drawBadgeBox(ctx, badge, p.x + Math.round(12 * S), p.y + Math.round(12 * S), S * 0.9, {
           bg: 'rgba(18, 19, 23, 0.78)',
           border: '#444856',
@@ -715,7 +715,7 @@
     };
   }
 
-  /** 为「导出模式设置」可视化编辑器渲染即时预览与元素交互命中框。 */
+  /** 为展示图排版编辑器渲染即时预览与元素交互命中框。 */
   async function renderStudioPreview({
     file = null,
     info = null,

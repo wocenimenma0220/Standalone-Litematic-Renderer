@@ -16,7 +16,7 @@ public final class AdvancedRenderingRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),output=Path.of(args[1]).toAbsolutePath();Files.createDirectories(output);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var shapes=new BlockShape(baker,atlas);var colors=new Colormaps();colors.load(resources);
             var stone=registry.getOrMissing("minecraft:stone").defaultState;var water=registry.getOrMissing("minecraft:water").defaultState;var torch=registry.getOrMissing("minecraft:torch").defaultState;
             int sx=64,sy=128,sz=48;var cells=new BlockState[sx*sy*sz];Arrays.fill(cells,BlockState.air());

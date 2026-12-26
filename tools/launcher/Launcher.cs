@@ -23,10 +23,10 @@ using System.Threading;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("投影预览")]
-[assembly: AssemblyProduct("投影预览")]
+[assembly: AssemblyTitle("投影渲染")]
+[assembly: AssemblyProduct("投影渲染")]
 [assembly: AssemblyCompany("LiteKinda")]
-[assembly: AssemblyDescription("Minecraft 投影预览")]
+[assembly: AssemblyDescription("Minecraft 投影渲染")]
 
 internal static class Launcher
 {
@@ -232,14 +232,14 @@ internal static class Launcher
 
         if (!File.Exists(electron))
         {
-            return Fail(false, "投影预览 — engine missing",
+            return Fail(false, "投影渲染 — engine missing",
                 "Electron was not found at:\r\n\r\n" + electron + "\r\n\r\n" +
                 "The package looks incomplete. Re-extract the whole zip; the folder must contain " +
                 "webapp\\, runtime\\, bin\\ and assets\\ next to this exe.", 2);
         }
         if (!Directory.Exists(appDir))
         {
-            return Fail(false, "投影预览 — shell missing",
+            return Fail(false, "投影渲染 — shell missing",
                 "The Electron app directory was not found at:\r\n\r\n" + appDir, 2);
         }
 
@@ -270,13 +270,13 @@ internal static class Launcher
         }
         catch (Exception ex)
         {
-            return Fail(false, "投影预览 — could not start",
+            return Fail(false, "投影渲染 — could not start",
                 "Failed to start Electron:\r\n\r\n" + electron + "\r\n\r\n" + ex.Message, -1);
         }
 
         if (code != 0)
         {
-            return Fail(false, "投影预览 — exited with code " + code,
+            return Fail(false, "投影渲染 — exited with code " + code,
                 "Electron exited with code " + code + ".\r\n\r\n" +
                 (tail.Length > 0 ? "Last output:\r\n\r\n" + tail : "No diagnostic output was captured.") +
                 "\r\n\r\nFull log: " + LogPath(), code);
@@ -616,7 +616,7 @@ internal static class Launcher
                 try
                 {
                     MessageBoxW(IntPtr.Zero, "应用更新补丁失败，已保留或恢复原版本：\r\n\r\n" + ex.Message,
-                        "投影预览 — 更新失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+                        "投影渲染 — 更新失败", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
                 }
                 catch (Exception) { }
             }

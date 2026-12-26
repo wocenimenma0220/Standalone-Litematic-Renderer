@@ -15,7 +15,7 @@ ASSETS = CLIENT / 'assets/minecraft'
 JAVA = CLIENT / 'net/minecraft/world/level/block'
 OUT = ROOT / 'webapp/renderer'
 XK = ROOT.parents[1] / 'XK redstone display 26.3.0/assets/minecraft'
-RESOURCE_ROOTS = [XK] + [ROOT / ('assets/builtin/'+pack+'/assets/minecraft') for pack in ['static-block-entities','block-entity-textures','fast-chest']] + [ASSETS]
+RESOURCE_ROOTS = [XK, ASSETS]
 DYE_COLORS = dict(zip(
     ['white','orange','magenta','light_blue','yellow','lime','pink','gray','light_gray','cyan','purple','blue','brown','green','red','black'],
     [16383998,16351261,13061821,3847130,16701501,8439583,15961002,4673362,10329495,1481884,8991416,3949738,8606770,6192150,11546150,1908001]))
@@ -23,7 +23,11 @@ DYE_COLORS = dict(zip(
 def resource(relative):
     return next((root / relative for root in RESOURCE_ROOTS if (root / relative).is_file()), ASSETS / relative)
 lang = json.loads((ASSETS / 'lang/en_us.json').read_text(encoding='utf8'))
-lang.update(json.loads((ROOT / 'assets/builtin/block-entity-textures/assets/minecraft/lang/zh_cn.json').read_text(encoding='utf8')))
+lang_path = ASSETS / 'lang/zh_cn.json'
+if '--zh-cn' in sys.argv:
+    lang_path = Path(sys.argv[sys.argv.index('--zh-cn') + 1])
+if lang_path.is_file():
+    lang.update(json.loads(lang_path.read_text(encoding='utf8')))
 tabs = (CLIENT / 'net/minecraft/world/item/CreativeModeTabs.java').read_text(encoding='utf8')
 blocks_java = (JAVA / 'Blocks.java').read_text(encoding='utf8')
 classes = {p.stem: p.read_text(encoding='utf8') for p in JAVA.glob('*.java')}

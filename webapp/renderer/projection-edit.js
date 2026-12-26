@@ -2,6 +2,8 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id),tools=el('projectionTools'),palette=el('projectionPalette'),info=el('projectionStatus');
+  const toolHelp = tools.querySelector('.projection-help');
+  const placementHelp = toolHelp.textContent;
   const catalog=window.BoardCatalog,defs=new Map(catalog.map(b=>['minecraft:'+b.id,b])),atlas=new Image();
   const stick=new ProjectionEditModel.DebugStick(window.DebugStickProperties);
   const blockIcons=new Map(),paletteButtons=new Map();
@@ -29,8 +31,9 @@
   const categories=[['building_blocks','建筑方块'],['colored_blocks','染色方块'],['natural_blocks','自然方块'],['functional_blocks','功能方块'],['redstone_blocks','红石方块'],['op_blocks','管理员方块'],['special','水 / 岩浆 / 地狱门'],['all','全部']];
   function status(message){info.textContent=message;}
   function refreshHints(){
-    el('menuEditProjection').textContent='更改投影 ('+shortcutHint('edit')+')';el('projectionClose').textContent='退出更改 ('+shortcutHint('edit')+')';
-    el('projectionDebug').lastChild.textContent='调试棒 ('+shortcutHint('editorDebug')+')';
+    el('menuEditProjection').title = '投影编辑 (' + shortcutHint('edit') + ')';
+    el('projectionClose').title = '退出编辑 (' + shortcutHint('edit') + ')';
+    el('projectionDebug').title = '调试棒 (' + shortcutHint('editorDebug') + ')';
     el('projectionHotbar').title=shortcutHint('editorPrevious')+' / '+shortcutHint('editorNext')+' 切换物品';
     drawInventory();drawFlyHotbar();
   }
@@ -40,18 +43,21 @@
   }
   function update(){
     el('menuEditProjection').setAttribute('aria-pressed',String(api.enabled));refreshVisibility();document.body.classList.toggle('projection-editing',api.enabled);
+    workspace.syncMode();
+    toolHelp.textContent = tool === 'debug' ? '左键选属性，右键切换值，Shift 反向' : placementHelp;
     el('projectionSelected').textContent=tool==='debug'?'调试棒':selected?.name||'空手';el('projectionPlace').setAttribute('aria-pressed',String(tool==='block'));el('projectionDebug').setAttribute('aria-pressed',String(tool==='debug'));
     el('projectionUndo').disabled=busy||undo===0;el('projectionRedo').disabled=busy||redo===0;el('projectionExport').disabled=busy;refreshHints();
     for(const button of palette.children)button.setAttribute('aria-pressed',String(button.dataset.block===selected?.id&&tool==='block'));
   }
   async function toggle(value=!api.enabled){
     if(busy)return;
-    if(value&&(!state.viewReady||state.cpuPreview||state.scenePreparing||state.overview)){log('更改投影需要完整材质的 GPU 预览就绪。','err');return;}
+    if(value&&state.sheetMode){log('请先关闭自动出图','err');return;}
+    if(value&&(!state.viewReady||state.cpuPreview||state.scenePreparing||state.overview)){log('请先加载完整的 GPU 预览。','err');return;}
     if(value&&!api.enabled){originalFile=originalFile||state.file;if(state.selection.enabled)toggleSelection(false);pauseFlyLook();state.keys.clear();shortcutHeldKeys.clear();closeInspector();}
     clearInventoryDrag();api.enabled=value;api.target=null;hoverKey=null;clearTimeout(hoverTimer);if(value){ensureAtlas();ensureAudio();hoverTimer=setTimeout(updateTarget,120);}dragging=false;flyPress=null;rotationGesture=false;update();if(value)drawPalette();drawView();
     if(!value&&api.dirty){busy=true;update();try{await flush(true);}catch(error){status('统一更新失败：'+error.message);log(info.textContent,'err');}finally{busy=false;update();}}
   }
-  function reset(){++session;clearInventoryDrag();clearTimeout(hoverTimer);api.target=null;hoverKey=null;api.enabled=false;api.dirty=false;state.view?.clearEditPreview();if(cachedPatchAtlas){cachedPatchAtlas.bitmap?.close();cachedPatchAtlas=null;}undo=redo=0;busy=false;originalFile=null;stick.selected.clear();status('选择方块后在三维视图中操作，状态用调试棒修改。导出作者 LiteKinda。');update();}
+  function reset(){++session;clearInventoryDrag();clearTimeout(hoverTimer);api.target=null;hoverKey=null;api.enabled=false;api.dirty=false;state.view?.clearEditPreview();if(cachedPatchAtlas){cachedPatchAtlas.bitmap?.close();cachedPatchAtlas=null;}undo=redo=0;busy=false;originalFile=null;stick.selected.clear();status('');update();}
   function iconIndex(block){
     if(blockIcons.has(block.id))return blockIcons.get(block.id);
     const visual=block.visuals.find(v=>Object.entries(v.when).every(([k,val])=>block.defaults[k]===val))||block.visuals[0];
@@ -78,9 +84,14 @@
     window.appUi.setEditorInventory(inventory.snapshot()).catch(error=>status('背包保存失败：'+error.message));
     if(message)status(message);
   }
-  function equip(block){inventory.equip(block.id);inventoryChanged('已选择 '+block.name+'；朝向随观察方向放置；铁轨用调试棒调整。');}
-  function selectSlot(slot){inventory.select(slot);inventoryChanged('快捷栏 '+(slot+1)+' · '+(defs.get('minecraft:'+inventory.selected)?.name||'空槽'));}
-  function setTool(value){tool=value;hoverKey=null;update();if(value==='debug')status('调试棒：左键选择属性，右键轮换值，Shift 反向；每类方块分别记忆所选属性。');}
+  function equip(block){inventory.equip(block.id);inventoryChanged('已选择 ' + block.name);}
+  function selectSlot(slot){inventory.select(slot);inventoryChanged('快捷栏 '+(slot+1)+'  '+(defs.get('minecraft:'+inventory.selected)?.name||'空槽'));}
+  function setTool(value) {
+    tool = value;
+    hoverKey = null;
+    status('');
+    update();
+  }
   function drawFlyHotbar(){
     if(!api.enabled)return;
     const items=Array.from({length:9},(_,index)=>inventory.get(EditorInventoryModel.HOTBAR_START+index)),hints=items.map((_,index)=>shortcutHint('editorSlot'+(index+1))),debugHint=shortcutHint('editorDebug');
@@ -88,7 +99,7 @@
     const bar=el('projectionFlySlots');bar.replaceChildren();
     for(let index=0;index<9;index++){
       const block=defs.get('minecraft:'+items[index]),button=document.createElement('button'),hint=document.createElement('span');
-      button.type='button';button.className='projection-fly-slot';button.dataset.slot=index;button.dataset.block=items[index]||'';button.title='物品栏 '+(index+1)+' ('+hints[index]+') · '+(block?.name||'空槽');button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(tool==='block'&&inventory.slot===index));
+      button.type='button';button.className='projection-fly-slot';button.dataset.slot=index;button.dataset.block=items[index]||'';button.title='物品栏 '+(index+1)+' ('+hints[index]+')  '+(block?.name||'空槽');button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(tool==='block'&&inventory.slot===index));
       if(block)button.append(spriteIcon(block));hint.className='projection-fly-key';hint.textContent=hints[index];button.append(hint);button.onclick=()=>selectSlot(index);bar.append(button);
     }
     const debug=el('projectionFlyDebug');debug.title='调试棒 ('+debugHint+')';debug.setAttribute('aria-label',debug.title);debug.setAttribute('aria-pressed',String(tool==='debug'));debug.querySelector('span').textContent=debugHint;
@@ -119,7 +130,7 @@
     const index=Number(target.dataset.slot);
     if(drag.source===null)inventory.set(index,drag.id);
     else{if(inventory.get(drag.source)!==drag.id)return;inventory.move(drag.source,index);}
-    inventoryChanged('已整理背包；拖动可交换位置，右键可移除物品。');
+    inventoryChanged('背包已更新');
   });
   function drawInventory(){
     if(inventoryDrag)return;
@@ -129,9 +140,10 @@
     for(let index=0;index<36;index++){
       const id=slots[index],block=defs.get('minecraft:'+id),hotbar=index>=27,slot=index-27,button=document.createElement('button');
       button.type='button';button.className='projection-slot';button.dataset.slot=index;button.dataset.block=id;
-      button.title=(hotbar?'快捷栏 '+(slot+1)+' ('+hints[slot]+')':'背包槽位 '+(index+1))+' · '+(block?block.name+' · '+block.id:'空槽');button.setAttribute('aria-label',button.title);
+      button.title=(hotbar?'快捷栏 '+(slot+1)+' ('+hints[slot]+')':'背包槽位 '+(index+1))+'  '+(block?block.name+' ('+block.id+')':'空槽');
       if(block)button.append(icon(block));dragItem(button,block,index);
-      button.title+='；拖动交换位置，右键移除';button.setAttribute('aria-label',button.title);
+      if (block) button.title += '\n拖动换位，右键移除';
+      button.setAttribute('aria-label',button.title);
       button.oncontextmenu=event=>{event.preventDefault();if(block){inventory.set(index,null);inventoryChanged('已移除背包槽位 '+(index+1)+' 的物品。');}};
       if(hotbar){button.setAttribute('aria-pressed',String(slot===inventory.slot&&tool==='block'));const keyEl=document.createElement('span');keyEl.className='projection-slot-key';keyEl.textContent=hints[slot];button.append(keyEl);button.onclick=()=>selectSlot(slot);barFrag.append(button);}
       else{button.onclick=()=>{inventory.swap(index);inventoryChanged('已交换背包物品与快捷栏 '+(inventory.slot+1));};bagFrag.append(button);}
@@ -148,7 +160,7 @@
     paletteBuilt=true;
     const frag=document.createDocumentFragment();
     for(const block of catalog){
-      const button=document.createElement('button');button.type='button';button.dataset.block=block.id;button.title=block.name+' · '+block.id+'；可拖入背包';button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(selected===block&&tool==='block'));button.append(spriteIcon(block));button.onclick=()=>equip(block);dragItem(button,block);
+      const button=document.createElement('button');button.type='button';button.dataset.block=block.id;button.title=block.name+' ('+block.id+')';button.setAttribute('aria-label',button.title);button.setAttribute('aria-pressed',String(selected===block&&tool==='block'));button.append(spriteIcon(block));button.onclick=()=>equip(block);dragItem(button,block);
       paletteButtons.set(block.id,{button,block,search:block.name.toLowerCase()});frag.append(button);
     }
     palette.replaceChildren(frag);
@@ -167,7 +179,11 @@
   el('projectionPlace').onclick=()=>setTool('block');el('projectionDebug').onclick=()=>setTool('debug');
   el('menuEditProjection').onclick=()=>toggle();el('projectionClose').onclick=()=>toggle(false);
   const handle=el('projectionToolsHandle');let pull=null,suppress=false;
-  function expand(value){tools.classList.toggle('is-expanded',value);handle.setAttribute('aria-expanded',String(value));}
+  function expand(value) {
+    tools.classList.toggle('is-expanded', value);
+    handle.setAttribute('aria-expanded', String(value));
+    handle.setAttribute('aria-label', value ? '收起方块工具栏' : '展开方块工具栏');
+  }
   handle.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();suppress=false;pull={id:e.pointerId,y:e.clientY,expanded:tools.classList.contains('is-expanded')};handle.setPointerCapture(e.pointerId);};
   handle.onpointermove=e=>{if(pull?.id===e.pointerId&&Math.abs(e.clientY-pull.y)>10){suppress=true;expand(e.clientY<pull.y);}};
   handle.onpointerup=()=>{pull=null;};handle.onpointercancel=()=>{if(pull)expand(pull.expanded);pull=null;};handle.onclick=()=>{if(suppress){suppress=false;return;}expand(!tools.classList.contains('is-expanded'));};
@@ -236,18 +252,18 @@
     if(!hit?.hit){status('未指向可编辑方块；部分渲染开启时只拾取选区内部。');return;}
     if(button===1){const id=hit.id==='minecraft:piston_head'?'minecraft:'+(hit.states.type==='sticky'?'sticky_piston':'piston'):hit.id,definition=defs.get(id);if(definition){equip(definition);status('已吸取 '+definition.name+'（默认状态）');}else status('此方块未收录到工具箱：'+hit.id);return;}
     if(activeTool==='debug'){
-      const definition=defs.get(hit.id);hit.states={...definition?.defaults,...hit.states};const result=stick.interact(hit,button===2,!!event.shiftKey);const message=hit.position.join(', ')+' · '+hit.id+' · '+result.message;
+      const definition=defs.get(hit.id);hit.states={...definition?.defaults,...hit.states};const result=stick.interact(hit,button===2,!!event.shiftKey);const message=hit.id+' ('+hit.position.join(', ')+')  '+result.message;
       if(result.changed)await applyMutation({position:hit.position,id:hit.id,states:result.states},message,token);else status(message);return;
     }
     if(button===0){const adjacent=await neighbors(hit.position);if(token!==session||!api.enabled)return;const changes=ProjectionEditModel.removal(hit,adjacent);await applyMutation({changes},'已删除 '+hit.position.join(', '),token);return;}
     if(button===2){
       if(!event.shiftKey&&ProjectionEditModel.container(hit.id)){const result=await window.engine.inspectPosition(hit.position);if(token===session&&api.enabled&&result.hit)showInspection(result);return;}
-      if(!activeBlock){status('当前快捷栏为空，请从背包或方块工具栏选择物品。');return;}
+      if(!activeBlock){status('快捷栏为空，请先选择方块。');return;}
       const position=ProjectionEditModel.adjacent(hit);if(!hit.face.some(Boolean)){status('当前位于方块内部，请从外侧点击表面。');return;}if(!ProjectionEditModel.within(position,bounds)){status('放置位置超出当前渲染选区，请扩大范围或关闭部分渲染。');return;}
       const look=state.view._viewDir(),adjacent=await neighbors(position);if(token!==session||!api.enabled)return;
       const changes=ProjectionEditModel.placement(activeBlock,{position,face:hit.face,look,shift:!!event.shiftKey,neighbors:adjacent,hitHeight:hit.point?hit.point[1]-position[1]:.5});
       if(changes.some(change=>!ProjectionEditModel.within(change.position,bounds))){status('箱子另一半超出当前选区，请扩大范围。');return;}
-      const result=await applyMutation({changes},'已放置 '+activeBlock.name+' · '+position.join(', ')+'；退出后统一更新模型。',token);if(token===session&&result?.changed)audio.play(activeBlock.id);
+      const result=await applyMutation({changes},'已放置 '+activeBlock.name+' ('+position.join(', ')+')',token);if(token===session&&result?.changed)audio.play(activeBlock.id);
     }
   }
   async function applyExternal(executor, formatMessage) {
@@ -280,7 +296,7 @@
   function history(action){if(!api.enabled||busy||state.scenePreparing||state.rendering)return;return operation(token=>applyMutation({action},action==='undo'?'已撤销上一步修改。':'已重做上一步修改。',token));}
   async function exportProjection(){
     if(!state.file||busy)return;const token=session;busy=true;update();
-    try{const source=SchematicFormats.stem((originalFile||state.file).split(/[\\/]/).pop());const result=await window.engine.exportEdited({suggested:source+'-修改.litematic'});if(result&&token===session)status('已导出：'+result.path+' · 作者 '+result.author);return result;}
+    try{const source=SchematicFormats.stem((originalFile||state.file).split(/[\\/]/).pop());const result=await window.engine.exportEdited({suggested:source+'-修改.litematic'});if(result&&token===session)status('已导出：'+result.path+'  作者 '+result.author);return result;}
     catch(error){if(token===session)status('导出失败：'+error.message);}
     finally{if(token===session){busy=false;update();}}
   }

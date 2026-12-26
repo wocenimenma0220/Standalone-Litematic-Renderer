@@ -202,6 +202,10 @@ public final class ModelBaker {
         Map<String, Object> variants = MiniJson.asObject(json.get("variants"));
         if (variants != null) {
             Variant v = selectFromVariants(variants, state);
+            if (v != null && BlockEntityModels.isContainer(v.modelId())) {
+                var model = this.resolveChain(v.modelId());
+                if (model != null && model.elements == null) return List.of(BlockEntityModels.container(v.modelId(), state));
+            }
             return v == null ? List.of() : List.of(v);
         }
         List<Object> multipart = MiniJson.asArray(json.get("multipart"));
@@ -343,6 +347,29 @@ public final class ModelBaker {
 
     // ------------------------------------------------------------------
 
+    public BakedModel playerHead() {
+        return bake(BlockEntityModels.PREFIX + "player/wide/steve", 0, 0, 0, false);
+    }
+
+    /** 陶罐图案来自方块实体；资源包提供完整模型时使用该模型。 */
+    public List<BakedModel> decoratedPot(io.github.litematicrender.world.BlockState state, List<String> patterns) {
+        var models = new ArrayList<BakedModel>();
+        for (var variant : selectVariants(state.blockId, state)) {
+            var model = bake(variant);
+            if (!model.all.isEmpty()) models.add(model);
+        }
+        if (!models.isEmpty()) return models;
+        int rotation = BlockEntityModels.yaw(state);
+        String prefix = BlockEntityModels.PREFIX + "decorated_pot/";
+        models.add(bake(prefix + "decorated_pot_base", 0, rotation, 0, false));
+        int[] sides = {0, 270, 90, 180}; // 后、左、右、前
+        for (int i = 0; i < sides.length; i++) {
+            String pattern = patterns.get(i);
+            String texture = pattern.equals("blank") ? "decorated_pot_side" : pattern + "_pottery_pattern";
+            models.add(bake(prefix + texture, 0, (rotation + sides[i]) % 360, 0, false));
+        }
+        return models;
+    }
 
     /** 按模型标识和旋转参数缓存烘焙结果。 */
     public BakedModel bake(String modelId, int xRot, int yRot, int zRot, boolean uvlock) {
@@ -355,6 +382,8 @@ public final class ModelBaker {
     }
 
     private BakedModel bakeInner(String modelId, int xRot, int yRot, int zRot, boolean uvlock) {
+        Transform t = Transform.of(xRot, yRot, zRot);
+        if (modelId.startsWith(BlockEntityModels.PREFIX)) return BlockEntityModels.bake(modelId, t);
         Resolved resolved = this.resolveChain(modelId);
         BakedModel out = new BakedModel();
         if (resolved == null || resolved.elements == null) {
@@ -367,9 +396,12 @@ public final class ModelBaker {
         out.useAmbientOcclusion = resolved.ambientOcclusion;
         out.particleSprite = resolved.particle != null ? resolved.particle : "minecraft:missingno";
 
-        Transform t = Transform.of(xRot, yRot, zRot);
         for (ModelDefinition.Element el : resolved.elements) {
             this.bakeElement(out, modelId, resolved.textures, resolved.forceTranslucentSlots, el, t, uvlock);
+        }
+        if (modelId.startsWith("minecraft:block/bell_") && resources.importedPacks().stream()
+                .noneMatch(pack -> pack.exists("minecraft", "models/" + modelId.substring(10) + ".json"))) {
+            BlockEntityModels.addBell(out, t);
         }
         return out;
     }
@@ -440,7 +472,7 @@ public final class ModelBaker {
     }
 
     /** 按原版 FaceBakery 烘焙单个面：顶点顺序来自 FaceInfo，UV 索引按面内旋转偏移。 */
-    private Quad bakeQuad(float[] from, float[] to, float[] uvIn, int face, String spriteId, int tintIndex,
+    static Quad bakeQuad(float[] from, float[] to, float[] uvIn, int face, String spriteId, int tintIndex,
                           ModelDefinition.Element el, Transform t, boolean uvlock, int faceRotationDeg,
                           boolean forceTranslucent) {
 

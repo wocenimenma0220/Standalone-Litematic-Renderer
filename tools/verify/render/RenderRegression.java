@@ -34,7 +34,7 @@ public class RenderRegression {
     }
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);
-        try (ResourceManager resources = CliRenderer.openResources(root.resolve("assets/vanilla"), root)) {
+        try (ResourceManager resources = CliRenderer.openResources(root)) {
             registry = BlockRegistry.load(resources);
             baker = new ModelBaker(resources, registry);
             colors = new Colormaps(); colors.load(resources);

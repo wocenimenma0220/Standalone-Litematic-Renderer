@@ -57,10 +57,9 @@ tools/verify/research/world-optimization/*.png
 webapp/node_modules/
 **/node_modules/
 
-# Bundled Minecraft assets and third-party resource packs: large and not ours to version.
-# The atlas overlay we author (assets/builtin/block-entity-textures) is kept, see the negation.
+# Ignore game resources left by earlier builds.
 assets/vanilla/
-assets/builtin/*.zip
+assets/builtin/
 
 # Scratch
 *.log

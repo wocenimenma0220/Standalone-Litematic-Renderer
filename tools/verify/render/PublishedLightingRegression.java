@@ -16,7 +16,7 @@ public final class PublishedLightingRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),out=root.resolve("tools/verify/material-output");
         System.setProperty("litematicrender.home",root.toString());
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root);var loader=new URLClassLoader(new URL[]{out.resolve("reference").toUri().toURL()},PublishedLightingRegression.class.getClassLoader()) {
+        try(var resources=CliRenderer.openResources(root);var loader=new URLClassLoader(new URL[]{out.resolve("reference").toUri().toURL()},PublishedLightingRegression.class.getClassLoader()) {
             @Override protected Class<?> loadClass(String name,boolean resolve)throws ClassNotFoundException {if(name.startsWith("io.github.litematicrender.render.scene.LightVolume")){synchronized(getClassLoadingLock(name)){var type=findLoadedClass(name);if(type==null)type=findClass(name);if(resolve)resolveClass(type);return type;}}return super.loadClass(name,resolve);}
         }) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var shapes=new BlockShape(baker,atlas);

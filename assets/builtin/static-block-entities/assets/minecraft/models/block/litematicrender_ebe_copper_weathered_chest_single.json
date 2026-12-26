@@ -1,6 +1,0 @@
-{
-  "parent": "minecraft:block/litematicrender_ebe_template_chest_center",
-  "textures": {
-    "chest": "minecraft:entity/chest/copper_weathered"
-  }
-}

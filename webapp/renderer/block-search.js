@@ -10,7 +10,7 @@
   function show(){
     const result=page.results[index];api.active=!!result;++api.revision;
     if(state.view){if(state.view.searchPage!==page){state.view.setSearchMatches(page.results.map(r=>r.position));state.view.searchPage=page;}state.view.searchBoxes=page.results.map(r=>box(r.position));state.view.searchCurrent=result?box(result.position):null;}
-    info.textContent=result?`匹配 ${page.total.toLocaleString()} 个 · 当前 ${page.offset+index+1}\n${result.name} · ${result.id}\n坐标 ${result.position.join(', ')}${result.state?'\n'+result.state:''}`:'没有找到匹配方块。';
+    info.textContent=result?`匹配 ${page.total.toLocaleString()} 个  当前 ${page.offset+index+1}\n${result.name}  ${result.id}\n坐标 ${result.position.join(', ')}${result.state?'\n'+result.state:''}`:'没有找到匹配方块。';
     if(page.total>page.limit)info.textContent+=`\n当前高亮第 ${page.offset+1}–${page.offset+page.results.length} 个，逐个定位会自动翻页。`;
     buttons();drawView();
   }

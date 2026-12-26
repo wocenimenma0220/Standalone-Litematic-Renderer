@@ -15,7 +15,7 @@ public class RedstoneRegression {
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),out=Path.of(args[1]).toAbsolutePath();Files.createDirectories(out);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             var red=new Image(1,1);red.setPixel(0,0,0x80ff0000);var white=new Image(1,1);white.setPixel(0,0,0x80ffffff);
             atlas.replaceGeneratedSprites(Map.of("probe:red",red,"probe:white",white));var generated=new HashMap<String,Image>();
@@ -36,7 +36,7 @@ public class RedstoneRegression {
         var region=new NbtCompound().put("Size",new NbtCompound().putInt("x",sx).putInt("y",sy).putInt("z",sz)).put("Position",new NbtCompound().putInt("x",0).putInt("y",0).putInt("z",0)).put("BlockStatePalette",palette).put("BlockStates",new NbtScalars.NbtLongArray(data));
         Path fixture=out.resolve("redstone.litematic");NbtFileUtils.writeCompressed(fixture,new NbtCompound().putInt("Version",6).putInt("MinecraftDataVersion",0).put("Regions",new NbtCompound().put("wires",region)));
         try(var engine=new RenderEngine(root)) {
-            engine.loadResources(root.resolve("assets/vanilla"));engine.open(fixture);
+            engine.loadResources(engine.defaultPackRoot());engine.open(fixture);
             engine.exportScene(out.resolve("atlas.png"),out.resolve("mesh.bin"));
             var sceneField=RenderEngine.class.getDeclaredField("scene");sceneField.setAccessible(true);var mesh=(SceneMesh)sceneField.get(engine);
             int surfaces=0,numbers=0;for(var list:List.of(mesh.solid,mesh.cutout,mesh.translucent))for(var q:list){if(q.spriteId.startsWith("litematicrender:redstone/"))surfaces++;if(q.spriteId.contains("redstone_dust_p"))numbers++;}

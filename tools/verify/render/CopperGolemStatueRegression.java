@@ -24,7 +24,7 @@ public final class CopperGolemStatueRegression {
     public static void main(String[] args)throws Exception{
         Path root=Path.of(args[0]).toAbsolutePath(),input=Path.of(args[1]),out=root.resolve("tools/verify/copper-statue-output");Files.createDirectories(out);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             var actual=LitematicaSchematic.load(input);actual.materialize(registry);check(actual.regions().values().stream().allMatch(r->r.entities.isEmpty()),"reference unexpectedly has living entities");
             var full=builder(actual,registry,baker,colors,atlas).build();var byOwner=owners(full);check(byOwner.size()==32,"not all 32 statues rendered: "+byOwner.size());check(full.quadCount==1824&&full.cutout.size()==1824,"missing or duplicate statue geometry: "+full.quadCount);

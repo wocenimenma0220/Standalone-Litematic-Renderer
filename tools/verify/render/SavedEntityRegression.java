@@ -34,7 +34,7 @@ public final class SavedEntityRegression {
     static void picture(SceneMesh mesh,String name,int width,int height,float yaw)throws Exception{var settings=new RenderSettings(yaw,25,width,height);settings.transparentBackground=false;settings.backgroundMode="checker";SchematicRenderer.render(null,mesh,colors,atlas,settings).writePng(output.resolve(name));}
     public static void main(String[] args)throws Exception{
         root=Path.of(args[0]).toAbsolutePath();output=Path.of(args[1]).toAbsolutePath();Files.createDirectories(output);System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             registry=BlockRegistry.load(resources);baker=new ModelBaker(resources,registry);colors=new Colormaps();colors.load(resources);atlas=SpriteAtlas.load(resources,"blocks");
             var types=new ArrayList<>(List.of("minecart","chest_minecart","furnace_minecart","hopper_minecart","tnt_minecart","command_block_minecart","spawner_minecart","snow_golem","iron_golem","piglin"));
             for(String wood:EntityGeometry.WOODS){types.add(wood.equals("bamboo")?"bamboo_raft":wood+"_boat");types.add(wood.equals("bamboo")?"bamboo_chest_raft":wood+"_chest_boat");}

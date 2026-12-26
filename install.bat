@@ -31,6 +31,6 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-echo Done. Double-click 投影预览.exe in the project root to start the app.
+echo Done. Double-click 投影渲染.exe in the project root to start the app.
 pause
 endlocal

@@ -41,7 +41,7 @@ public final class MaterialsAndHeadsRegression {
         tags.add(new NbtCompound().putString("id","minecraft:chest").putInt("x",43).putInt("y",1).putInt("z",3).put("Items",inventory));
         tags.add(new NbtCompound().putString("id","minecraft:chest").putInt("x",44).putInt("y",1).putInt("z",3).putString("LootTable","minecraft:chests/test"));
         tags.add(new NbtCompound().putString("id","minecraft:chest").putInt("x",47).putInt("y",1).putInt("z",3).put("Items",new NbtList()));region.put("TileEntities",tags);NbtFileUtils.writeCompressed(fixture,nbt);
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             var schematic=LitematicaSchematic.load(fixture);schematic.materialize(registry);var report=new MaterialList(resources,root).collect(schematic);
             check(row(report,"building","oak_slab").get("count").equals(2L),"double slab amount");check(row(report,"building","oak_door").get("count").equals(1L),"upper door counted twice");check(row(report,"building","white_bed").get("count").equals(1L),"bed head counted twice");
@@ -56,11 +56,16 @@ public final class MaterialsAndHeadsRegression {
             check(rows(report,"building").stream().allMatch(r->r.get("icon").toString().startsWith("data:image/png;base64,")),"fixture icon missing");
             var converted=MaterialList.waterAsIce(report);check(row(converted,"building","ice").get("count").equals(891L),"water/source/waterlogged + existing ice total incorrect");check(row(converted,"building","ice").get("boxes").equals(1L),"converted ice box amount not recomputed");
             check(rows(converted,"building").stream().noneMatch(r->r.get("id").equals("minecraft:water_bucket")),"water buckets retained after conversion");check(row(report,"building","water_bucket").get("count").equals(881L),"conversion mutated cached original");check(converted.get("contents").equals(report.get("contents")),"conversion changed saved inventory");check(row(converted,"building","lava_bucket").get("count").equals(2L),"lava converted to ice");
-            var allPalette=new ArrayList<NbtCompound>();allPalette.add(VisualFixRegression.state("air"));try(var files=Files.list(root.resolve("assets/vanilla/assets/minecraft/blockstates"))){for(Path blockFile:files.filter(p->p.toString().endsWith(".json")).toList())allPalette.add(VisualFixRegression.state(blockFile.getFileName().toString().replace(".json","")));}
+            var allPalette=new ArrayList<NbtCompound>();allPalette.add(VisualFixRegression.state("air"));
+            for (String block : resources.vanillaPack().listResources("minecraft", "blockstates", ".json")) {
+                allPalette.add(VisualFixRegression.state(block.replace(".json", "")));
+            }
             int allSize=(allPalette.size()+127)/128;int[] allCells=new int[128*allSize];for(int i=1;i<allPalette.size();i++)allCells[i-1]=i;
             Path allFixture=VisualFixRegression.write(out.resolve("all-materials.litematic"),128,1,allSize,allPalette,allCells);
             var allNbt=NbtFileUtils.readCompressed(allFixture);var allRegion=allNbt.getCompound("Regions").orElseThrow().getCompound("test").orElseThrow();var allItems=new NbtList();
-            try(var files=Files.list(root.resolve("assets/vanilla/assets/minecraft/items"))){for(Path itemFile:files.filter(p->p.toString().endsWith(".json")).toList())allItems.add(item(itemFile.getFileName().toString().replace(".json",""),1));}
+            for (String name : resources.vanillaPack().listResources("minecraft", "items", ".json")) {
+                allItems.add(item(name.replace(".json", ""), 1));
+            }
             var allTags=new NbtList();allTags.add(new NbtCompound().putString("id","minecraft:chest").put("Items",allItems));allRegion.put("TileEntities",allTags);NbtFileUtils.writeCompressed(allFixture,allNbt);
             var allSchematic=LitematicaSchematic.load(allFixture);allSchematic.materialize(registry);var allReport=new MaterialList(resources,root).collect(allSchematic);
             var unknown=((List<?>)allReport.get("warnings")).stream().filter(w->w.toString().contains("未知堆叠上限")).toList();check(unknown.isEmpty(),"Unmapped vanilla blocks/items: "+unknown);

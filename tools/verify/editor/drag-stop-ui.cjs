@@ -7,7 +7,8 @@ const small=process.argv[2]||'D:/litematic-display/1.8w-潜影贝收集.litemati
 const large=process.argv[3]||'D:/litematic-display/璃月港.litematic';
 process.argv=process.argv.slice(0,2);
 fs.mkdirSync(path.join(out,'runtime/settings'),{recursive:true});
-fs.writeFileSync(path.join(out,'runtime/settings/ui.json'),JSON.stringify({hideWelcome:true,clearCacheOnExit:false,projectionMode:'full'}));
+const {linkedMcDir} = JSON.parse(fs.readFileSync(path.join(root,'settings/ui.json'),'utf8'));
+fs.writeFileSync(path.join(out,'runtime/settings/ui.json'),JSON.stringify({linkedMcDir,versionMappingRemember:true,clearCacheOnExit:false,projectionMode:'full'}));
 app.setPath('userData',path.join(out,'electron'));
 process.env.JAVA_TOOL_OPTIONS=`-Dlitematicrender.skins.offline=true -Dlitematicrender.cache.directory=${out.replaceAll('\\','/')}/scenes -Dlitematicrender.resources.cache.directory=${out.replaceAll('\\','/')}/resources`;
 const settings=require('../../../webapp/ui-settings'),Settings=settings.UiSettings;
@@ -128,12 +129,16 @@ app.once('browser-window-created',(_event,win)=>{
       await wait(300);
       const final=await viewState();assert.equal(path.resolve(final.file),path.resolve(small));assert.equal(final.ready,true);
       assert.ok(!/3D 视图不可用|引擎退出|打开失败|CPU 预览失败/.test(final.log),final.log);
-      const layout=await evaluate('({stop:els.stopRender.getBoundingClientRect().toJSON(),background:els.bgMode.getBoundingClientRect().toJSON(),width:innerWidth})');
-      assert.ok(layout.stop.right<=layout.background.left&&layout.stop.left>0&&layout.background.right<layout.width,'toolbar layout clipped');
+      const checkLayout = async () => evaluate(`(() => {
+        const controls = [els.stopRender, els.bgMode, els.fullscreen, $('btnToggleConsole')];
+        const [stop, background, fullscreen, consoleButton] = controls.map(el => el.getBoundingClientRect());
+        return [stop, background, fullscreen, consoleButton].every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth)
+          && stop.right <= consoleButton.left && fullscreen.right <= background.left;
+      })()`);
+      assert.ok(await checkLayout(),'workspace controls clipped');
       assert.equal(await evaluate('state.view.gl.getError()'),0);
       win.setSize(980,660);await wait(100);
-      const narrow=await evaluate('({stop:els.stopRender.getBoundingClientRect().toJSON(),background:els.bgMode.getBoundingClientRect().toJSON(),fullscreen:els.fullscreen.getBoundingClientRect().toJSON(),width:innerWidth})');
-      assert.ok(narrow.stop.left>=0&&narrow.stop.right<=narrow.background.left&&narrow.fullscreen.right<=narrow.width,'toolbar clipped at minimum window size');
+      assert.ok(await checkLayout(),'workspace controls clipped at minimum window size');
       win.setSize(1360,900);await wait(100);
       report.checks.push('rapid drops during recovery keep only the last file and exit roaming cleanly');
       report.pass=true;report.final=final;report.calls=calls;

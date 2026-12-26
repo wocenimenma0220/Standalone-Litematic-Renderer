@@ -14,7 +14,10 @@ function updateSelectionUi(){
   selectionUi.slider.value=selectionUi.layer.value=selection.layer;
   selectionUi.slider.disabled=selectionUi.layer.disabled=!available;
   const text=selection.corners.map((p,i)=>`角点 ${i+1}${selection.active===i?' ◀':''}：${p?p.join(', '):'未选择'}`).join('　');
-  selectionUi.info.textContent=(layer?`当前 Y = ${selection.layer}。`:text+'。')+(selection.renderEnabled?'选择渲染已开启，范围外不透明度 10%。':'选择渲染已关闭，显示完整投影。')+(selection.enabled?' 选点工具已开启。':` 按 ${shortcutHint('selection')} 可启用选点；鼠标操作已恢复。`);
+  selectionUi.info.textContent = layer ? '当前高度 Y = ' + selection.layer : text;
+  $('selectionHelp').hidden = !selection.enabled || layer;
+  $('selectionReset').hidden = layer;
+  document.querySelector('[data-tool="cut"]').classList.toggle('in-use', selection.enabled || selection.renderEnabled);
   els.viewport.classList.toggle('selecting',selection.enabled&&!state.fly);
   els.crosshair.classList.toggle('hidden',!available||!state.fly);
 }
@@ -26,6 +29,7 @@ function toggleSelectionRender(value=!state.selection.renderEnabled){
 async function toggleSelection(value=!state.selection.enabled){
   if(!state.viewReady||state.cpuPreview){log('选择渲染工具需要 GPU 预览就绪。','err');return;}
   if(value&&window.projectionEditor?.enabled)await window.projectionEditor.toggle(false);
+  if (value && !state.sheetMode) workspace.showPanel('cut');
   state.selection.enabled=value;selectionSession++;dragging=false;flyPress=null;closeInspector();selectionChanged();
 }
 function resetSelection(){selectionSession++;state.selection.reset();selectionChanged();}
@@ -56,7 +60,7 @@ function beginCommandInput(){
 }
 const commandHistory=[];let commandHistoryIndex=-1,commandDraft='';
 function openCommand(){
-  setConsoleHidden(false);
+  setConsoleHidden(false, false);
   beginCommandInput();
   selectionUi.command.focus();if(!selectionUi.command.value)selectionUi.command.value='/';
   selectionUi.command.setSelectionRange(selectionUi.command.value.length,selectionUi.command.value.length);
@@ -167,7 +171,7 @@ async function prepareSelectionMesh(){
     else selected.uploadMesh(result.meshArrayBuffer);
     selected.uploadAtlas(bitmap);if(!current())return;
     job.view.disposeSelection();job.view.selectionView=selected;job.view.selectionBounds=job.bounds;job.view.selectionBoundsKey=JSON.stringify(job.bounds);selected=null;job.view.revision++;
-    $('selectionMeshInfo').textContent=`选区独立网格：${result.quads.toLocaleString()} 面，六面与光照已独立计算。`;
+    $('selectionMeshInfo').textContent=`选区网格 ${result.quads.toLocaleString()} 面`;
     lastViewKey=null;drawView();
   }catch(error){if(current()){$('selectionMeshInfo').textContent='选区网格生成失败：'+error.message;log('选区渲染失败：'+error.message,'err');selectionMeshWanted=null;}}
   finally{bitmap?.close();selected?.destroy();selectionMeshRunning=false;if(selectionMeshWanted&&selectionMeshWanted.revision!==job.revision)selectionMeshTimer=setTimeout(prepareSelectionMesh,0);}

@@ -6,13 +6,17 @@ const out=path.join(__dirname,'../direct-preview-output');fs.mkdirSync(out,{recu
 process.argv=process.argv.slice(0,2);app.setPath('userData',path.join(out,'electron'));
 BrowserWindow.prototype.show=function(){};
 const settings=require(path.join(root,'webapp/ui-settings')),OriginalSettings=settings.UiSettings;
+const linkedMcDir = process.env.LITEMATIC_TEST_HOME
+  ? path.join(process.env.LITEMATIC_TEST_HOME, 'fixture')
+  : JSON.parse(fs.readFileSync(path.join(root, 'settings/ui.json'), 'utf8')).linkedMcDir;
+assert(linkedMcDir, '请设置 LITEMATIC_TEST_HOME 或先选择 Minecraft 实例');
 fs.mkdirSync(path.join(out,'settings'),{recursive:true});
-fs.writeFileSync(path.join(out,'settings/ui.json'),JSON.stringify({projectionMode:'auto',previewBackend:'gpu',lodPreview:true,hideWelcome:true}));
+fs.writeFileSync(path.join(out,'settings/ui.json'),JSON.stringify({projectionMode:'auto',previewBackend:'gpu',lodPreview:true,hideWelcome:true,clearCacheOnExit:false,linkedMcDir}));
 settings.UiSettings=class extends OriginalSettings{constructor(){super(out);}};
 const engine=require(path.join(root,'webapp/engine-client')),OriginalEngine=engine.EngineClient,calls=[],progress=[];
 engine.EngineClient=class extends OriginalEngine{
   constructor(options){super({...options,home:process.env.LITEMATIC_TEST_HOME||options.home,classpath:process.env.LITEMATIC_TEST_CLASSPATH||options.classpath,onEvent:event=>{if(event.event==='previewProgress')progress.push({...event,at:Date.now()});options.onEvent?.(event);}});}
-  call(method,params={}){if(method==='loadResources'&&process.env.LITEMATIC_TEST_HOME)params={...params,root:path.join(process.env.LITEMATIC_TEST_HOME,'assets/vanilla'),imports:[]};const record={method,streaming:params.streaming,progressId:params.progressId};calls.push(record);return super.call(method,params).then(result=>{if(method==='exportScene')Object.assign(record,{quads:result.quads,exportMillis:result.exportMillis,sceneBuildMillis:result.sceneBuildMillis});return result;});}
+  call(method,params={}){const record={method,streaming:params.streaming,progressId:params.progressId};calls.push(record);return super.call(method,params).then(result=>{if(method==='exportScene')Object.assign(record,{quads:result.quads,exportMillis:result.exportMillis,sceneBuildMillis:result.sceneBuildMillis});return result;});}
 };
 const fixture=process.env.LITEMATIC_DIRECT_SCHEMATIC||path.join(__dirname,'../projection-edit-output/original.litematic');
 let failed=false;
@@ -23,6 +27,7 @@ app.once('browser-window-created',(_event,win)=>{
     try{
       const initial=await evaluate(`(async()=>{
         await window.__uiReady;await window.__resourcesReady;
+        if(!state.resourcesLoaded)throw Error('测试实例加载失败：'+els.log.textContent);
         for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
         window.directBusyMessages=[];const originalBusy=setBusy;
         setBusy=function(on,text){if(on&&text)directBusyMessages.push(text);return originalBusy(on,text);};

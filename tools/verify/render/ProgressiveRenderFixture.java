@@ -13,7 +13,7 @@ public class ProgressiveRenderFixture {
         Path root=Path.of(args[0]),out=root.resolve("tools/verify/progressive-output/pixels");Files.createDirectories(out);
         System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
         Path small=LodRegression.fixture(out.resolve("fixture.litematic"),false);
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)){
+        try(var resources=CliRenderer.openResources(root)){
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var atlas=SpriteAtlas.load(resources,"blocks");var colors=new Colormaps();colors.load(resources);
             var schematic=LitematicaSchematic.load(small);schematic.materialize(registry);var overview=new OverviewMesh(schematic,baker,atlas);var coarseAtlas=SpriteAtlas.overview();
             StreamMeshExporter.write(overview,coarseAtlas,out.resolve("overview.lmesh"));coarseAtlas.stitched.writePng(out.resolve("overview.png"));

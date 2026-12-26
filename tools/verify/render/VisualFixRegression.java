@@ -23,7 +23,7 @@ public class VisualFixRegression {
     static Set<String> wires(SceneMesh mesh){var out=new HashSet<String>();for(var q:quads(mesh))if(q.spriteId!=null&&q.spriteId.startsWith("litematicrender:redstone/"))out.add(q.spriteId+":"+q.x0+","+q.y0+","+q.z0+":"+q.x1+","+q.y1+","+q.z1+":"+q.x2+","+q.y2+","+q.z2+":"+q.x3+","+q.y3+","+q.z3);return out;}
     public static void main(String[] args)throws Exception {
         Path root=Path.of(args[0]).toAbsolutePath(),out=root.resolve("tools/verify/lod-output");Files.createDirectories(out);System.setProperty("litematicrender.home",root.toString());System.setProperty("litematicrender.skins.offline","true");
-        try(var resources=CliRenderer.openResources(root.resolve("assets/vanilla"),root)) {
+        try(var resources=CliRenderer.openResources(root)) {
             var registry=BlockRegistry.load(resources);var baker=new ModelBaker(resources,registry);var colors=new Colormaps();colors.load(resources);var atlas=SpriteAtlas.load(resources,"blocks");
             int sx=64,sy=4,sz=44;var palette=new ArrayList<NbtCompound>(List.of(state("air"),state("stone")));int[] cells=new int[sx*sy*sz];
             for(int z=0;z<sz;z++)for(int x=0;x<sx;x++)cells[z*sx+x]=1;

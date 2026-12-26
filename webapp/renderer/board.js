@@ -23,10 +23,10 @@
   function renderTiming(){
     $('boardTimingPanel').hidden=!timing||!timingVisible;$('boardTimingBar').hidden=!timing||!timingVisible;$('boardTimingToggle').textContent=timingVisible?'隐藏时序':'显示时序';$('boardTimingToggle').setAttribute('aria-expanded',String(timingVisible));
     for(const id of ['boardTickStep','boardPhaseStep','boardEventStep','boardTraceExport'])$(id).disabled=!timing;
-    $('boardClock').textContent=timing?`${timing.time}gt · ${timing.phase}${timing.halted?' · 已停止（见事件记录）':''}`:'时序未启用';
+    $('boardClock').textContent=timing?`${timing.time}gt  ${timing.phase}${timing.halted?'  已停止，请查看事件记录':''}`:'时序未启用';
     if(!timing||!timingVisible||lastTimingRevision===timing.revision)return;lastTimingRevision=timing.revision;
     const queue=timing.scheduled.slice().sort((a,b)=>a.triggerTick-b.triggerTick||a.priority-b.priority||a.subTickOrder-b.subTickOrder);
-    $('boardTimingQueue').textContent=`待执行更新 ${timing.tasks.length} · 本刻计划刻 ${timing.selected.length} · 方块事件 ${timing.events.length} · 方块实体 ${timing.tickers.length}\n`+queue.slice(0,10).map(t=>`${t.triggerTick}gt  P${t.priority} #${t.subTickOrder} ${t.type} (${t.pos})`).concat(timing.events.slice(0,6).map(t=>`BE ${t.event.type} 动作${t.event.action} (${t.event.pos})`)).join('\n');
+    $('boardTimingQueue').textContent=`待更新 ${timing.tasks.length}  本刻计划 ${timing.selected.length}  方块事件 ${timing.events.length}  方块实体 ${timing.tickers.length}\n`+queue.slice(0,10).map(t=>`${t.triggerTick}gt  P${t.priority} #${t.subTickOrder} ${t.type} (${t.pos})`).concat(timing.events.slice(0,6).map(t=>`BE ${t.event.type} 动作${t.event.action} (${t.event.pos})`)).join('\n');
     const filter=$('boardTraceFilter').value.trim().toLowerCase(),host=$('boardTrace');host.replaceChildren();
     for(const row of timing.trace.filter(r=>!filter||JSON.stringify(r).toLowerCase().includes(filter)).slice(-100).reverse()){
       const label={set:'写入方块',afterSet:'写入后检查',onPlace:'放置自检',placed:'放置完成',NC:'NC 邻居更新',PP:'PP 形状更新',TT:'执行计划刻',schedule:'添加计划刻'}[row.kind]||row.kind;
@@ -38,7 +38,7 @@
       else if(row.kind?.includes('活塞')||row.kind?.includes('移动'))button.className='trace-piston';
       button.textContent=`#${row.id} ${row.gt}gt ${row.phase} ${label}${row.pos?' ('+row.pos+')':''}${row.parent?' ← #'+row.parent:''}`;
       button.title=JSON.stringify(row,null,2);if(row.kind==='状态变化')button.textContent+=`\n${row.before?.id||'air'} ${JSON.stringify(row.before?.states||{})} → ${row.after?.id||'air'} ${JSON.stringify(row.after?.states||{})}`;
-      button.onclick=()=>{if(row.pos){const p=BoardTiming.to2(row.pos,world.view);if(p){pan={x:screenWidth/2-p[0]*zoom-zoom/2,y:screenHeight/2-p[1]*zoom-zoom/2};hover={x:p[0],y:p[1]};dirty=true;}}status(JSON.stringify(row));};host.append(button);
+      button.onclick=()=>{if(row.pos){const p=BoardTiming.to2(row.pos,world.view);if(p){pan={x:screenWidth/2-p[0]*zoom-zoom/2,y:screenHeight/2-p[1]*zoom-zoom/2};hover={x:p[0],y:p[1]};dirty=true;}}status(button.textContent.split('\n')[0]);};host.append(button);
     }
   }
   const status=text=>$('boardStatus').textContent=text;
@@ -63,12 +63,18 @@
     return {...packet,view,cells:test.snapshot()};
   }
   let recoveryError=false,lastAutosave=0;
-  const storage=BoardSession.persistence({capture,view:()=>world.view,viewport:()=>({zoom,pan:{...pan}}),read:view=>localStorage.getItem('litematic-board-v2-'+view),validate:validatePacket,write:(view,json)=>localStorage.setItem('litematic-board-v2-'+view,json),onError:(_error,operation)=>{recoveryError=operation==='read';status(recoveryError?'暂存画布无法恢复，请打开手动保存的 JSON。':'暂存失败，请保存画布。');}});
+  const storage=BoardSession.persistence({capture,view:()=>world.view,viewport:()=>({zoom,pan:{...pan}}),read:view=>localStorage.getItem('litematic-board-v2-'+view),validate:validatePacket,write:(view,json)=>localStorage.setItem('litematic-board-v2-'+view,json),onError:(_error,operation)=>{recoveryError=operation==='read';status(recoveryError?'暂存画布无法恢复，已暂停覆盖。请手动保存新内容或打开有效 JSON 恢复自动暂存。':'暂存失败，请保存画布。');}});
   window.addEventListener('beforeunload',()=>{if(dialog.open)persist(true,true);});
   function updateHistory(){$('boardUndo').disabled=!history.canUndo;$('boardRedo').disabled=!history.canRedo;}
   function remember(){history.remember(capture());updateHistory();}
   function persist(flush=false,viewOnly=false){return storage.save(flush,viewOnly);}
-  function updateTitle(){$('boardTitle').textContent='二维搭建 · '+(world.view==='top'?'俯视':'侧视');$('boardDirections').textContent=world.view==='top'?'俯视：↑ 北  ↓ 南  ← 西  → 东\n上：朝向屏幕外 · 下：朝向屏幕内':'侧视：↑ 上  ↓ 下  ← 西  → 东\n北：朝向屏幕内 · 南：朝向屏幕外';}
+  function updateTitle() {
+    const topView = world.view === 'top';
+    $('boardTitle').textContent = topView ? '二维搭建（俯视）' : '二维搭建（侧视）';
+    $('boardDirections').textContent = topView
+      ? '↑ 北  ↓ 南  ← 西  → 东\n屏幕外为上，内为下'
+      : '↑ 上  ↓ 下  ← 西  → 东\n屏幕外为南，内为北';
+  }
   function restore(packet){const restored=packet.timing?new BoardTiming.TimingWorld():null,stored=packet.dormantTiming?new BoardTiming.TimingWorld():null,items=BoardContainerInventory.clean(packet.inventory);if(restored)restored.restore(packet.timing);if(stored)stored.restore(packet.dormantTiming);world.view=packet.view==='top'?'top':'side';world.restore(packet.cells);timing=restored;dormantTiming=stored;inventoryState=items;if(!timing)enableTiming();timing.plane=world.view;for(const k of [...timing.cells.keys()])if(!timing.inPlane(k.split(',').map(Number)))timing.cells.delete(k);syncTiming();setPaused(true);lastTimingRevision=-1;renderTiming();if(Number.isFinite(packet.zoom))zoom=Math.max(10,Math.min(160,packet.zoom));if(Number.isFinite(packet.pan?.x)&&Number.isFinite(packet.pan?.y))pan={...packet.pan};updateTitle();drawOptions();drawPalette();timing.pendingOpenView=$('boardContainerDialog').open&&!entityTarget?containerPanel.pos:null;syncTiming();if($('boardContainerDialog').open)bindContainer();dirty=true;}
   const paletteButtons=new Map();
   function choose(block){selected=block;placement=world.normalize({id:block.id,states:{...block.defaults,...(block.id==='observer'&&world.view==='side'?{facing:'east',powered:'false'}:{})}});if(block.id==='redstone_wire')placement=world.normalize(BoardTiming.wireCell(0,'side'));erase=false;updateBrush();drawOptions();for(const {button,block:b}of paletteButtons.values())button.setAttribute('aria-pressed',String(b===selected));dirty=true;}
@@ -129,7 +135,7 @@
       }
       host.append(field);
     }
-    if(selected.id==='observer'){const d=placement.states.facing,p=document.createElement('p');p.id='boardObserverHint';p.textContent=`检测面朝${values[d]}，输出面朝${values[BoardTiming.OPP[d]]}；纹理箭头指向输出面。`;host.append(p);}
+    if(selected.id==='observer'){const d=placement.states.facing,p=document.createElement('p');p.id='boardObserverHint';p.textContent=`检测面朝${values[d]}，输出面朝${values[BoardTiming.OPP[d]]}`;host.append(p);}
   }
   function ensurePalette(){
     if(paletteButtons.size)return;
@@ -137,7 +143,7 @@
       const button=document.createElement('button'),canvasIcon=tile({id:block.id});
       button.type='button';button.title=block.name;button.dataset.block=block.id;button.draggable=true;
       button.ondragstart=event=>event.dataTransfer.setData('application/x-board-block',block.id);
-      button.setAttribute('aria-label',block.name+' · '+block.id);button.setAttribute('aria-pressed',String(block===selected));
+      button.setAttribute('aria-label',block.name+'  '+block.id);button.setAttribute('aria-pressed',String(block===selected));
       button.append(canvasIcon);button.onclick=()=>choose(block);
       paletteButtons.set(block.id,{button,canvas:canvasIcon,block,search:block.name.toLowerCase()});
     }
@@ -183,9 +189,9 @@
     }dirty=false;
   }
   function frame(now){if(!dialog.open)return;const pending=timing&&(timing.tasks.length||timing.phase!=='AT');if(!paused&&!pointer&&(pending||now-lastTick>=(timing?50:150))){if(timing){const complete=timing.runSimulationSlice();syncTiming();renderTiming();if(timing.halted)setPaused(true);if(complete)lastTick=now;}else{world.tick();lastTick=now;}if(now-lastAutosave>=2000){persist(true);lastAutosave=now;}dirty=true;}if(dirty&&atlas.naturalWidth)draw();animation=requestAnimationFrame(frame);}
-  function home(){pan={x:Math.round(timing&&timingVisible?(screenWidth-Math.min(420,screenWidth*.45))/2-3*zoom:screenWidth/2),y:Math.round(screenHeight/3)};dirty=true;}
-  function enter(view){if(dialog.open)persist(true,true);viewDialog.close();pointer=null;hover=null;timingVisible=false;timing=null;dormantTiming=null;inventoryState=BoardContainerInventory.clean();world.view=view;world.restore([]);enableTiming();lastTimingRevision=-1;renderTiming();dialog.showModal();resize();zoom=40;home();setPaused(true);history.clear();updateHistory();status('默认暂停；点击开始运行。右键操作元件 / 打开容器；Shift＋右键拖动；显示时序可查看更新。');
-    recoveryError=false;const packet=storage.load(view);if(packet){restore(packet);status('已恢复上次画布；默认暂停。');}
+  function home(){pan={x:Math.round(screenWidth/2),y:Math.round(screenHeight/3)};dirty=true;}
+  function enter(view){if(dialog.open)persist(true,true);viewDialog.close();pointer=null;hover=null;timingVisible=false;timing=null;dormantTiming=null;inventoryState=BoardContainerInventory.clean();world.view=view;world.restore([]);enableTiming();lastTimingRevision=-1;renderTiming();dialog.showModal();resize();zoom=40;home();setPaused(true);history.clear();updateHistory();status('左键放置，右键交互，Shift + 右键拖动，中键平移');
+    recoveryError=false;const packet=storage.load(view);if(packet){restore(packet);status(storage.isProtected(view)?'已恢复内存画布，请手动保存。':'已恢复上次画布，当前暂停');}
     updateTitle();drawOptions();drawPalette();canvas.focus();lastTick=performance.now();cancelAnimationFrame(animation);animation=requestAnimationFrame(frame);
   }
   $('menuBoard').onclick=()=>{if(document.pointerLockElement)document.exitPointerLock();viewDialog.showModal();};
@@ -214,11 +220,11 @@
   canvas.addEventListener('pointerdown',e=>{if(e.button>2)return;e.preventDefault();canvas.focus();const point=location(e),from=cellAt(point),cell=world.get(from.x,from.y);
     const pos=BoardTiming.to3(from.x,from.y,world.view);
     const hit=timing?.entityAt(world.view==='top'?[from.x+.5,.5,from.y+.5]:[from.x+.5,.5-from.y,.5]);if(hit&&(e.button===2||erase)&&!e.shiftKey){if(timingBusy()){status('请先完成本刻');return;}remember();if(erase){timing.removeEntity(hit.id);persist();dirty=true;return;}entityTarget=hit.id;dialogWasRunning=!paused;setPaused(true);if(hit.container)containerPanel.open(pos);else sourcePanel.open(pos);return;}entityTarget=null;
-    if(e.button===2&&!e.shiftKey&&cell?.id==='tnt'){if(timingBusy()||timing.halted){status('请先完成本刻');return;}remember();timing.interactAt(pos,{id:'flint_and_steel'});timing.finish();syncTiming();renderTiming();persist();status('TNT 已点燃，80gt 后爆炸；右键实体可调整引信与速度。');return;}
+    if(e.button===2&&!e.shiftKey&&cell?.id==='tnt'){if(timingBusy()||timing.halted){status('请先完成本刻');return;}remember();timing.interactAt(pos,{id:'flint_and_steel'});timing.finish();syncTiming();renderTiming();persist();status('TNT 已点燃，右键调整引信和速度。');return;}
     if(e.button===2&&!e.shiftKey&&BoardTiming.containerSize(cell?.id)){openContainer(pos);return;}
     if(e.button===2&&!e.shiftKey&&timing?.sourceFields(pos).length){if(timingBusy()||timing.halted){status('请先推进到本刻结束再操作。');return;}dialogWasRunning=!paused;setPaused(true);sourcePanel.open(pos);return;}
     if(e.button===2&&!e.shiftKey&&BoardTiming.isPlate(cell?.id)){openPressure(pos);return;}
-    if(timing&&e.button===2&&!e.shiftKey&&(cell?.id==='lever'||cell?.id==='tnt'||BoardTiming.isButton(cell?.id)||['comparator','repeater','note_block','redstone_wire','composter','cake','respawn_anchor'].includes(cell?.id)||BoardTiming.isOpenable(cell?.id))){if(timingBusy()||timing.halted){status('请先在时序面板中完成本刻再操作。');return;}remember();if(timing.interactAt(pos,{id:selected.id,count:1,max:BoardTiming.maxStack(selected.id)})){timing.finish();syncTiming();renderTiming();if(!['note_block','redstone_wire'].includes(cell.id))audio.play(cell.id);status(cell.id==='note_block'?'音符盒音高：'+timing.get(pos).states.note+' / 24':'');persist();}else status(cell.id==='redstone_wire'?'按原版规则，连接中的线粉保持接线；十字粉与点粉可以右键切换。':'附着方向或支撑不匹配，无法操作。');return;}
+    if(timing&&e.button===2&&!e.shiftKey&&(cell?.id==='lever'||cell?.id==='tnt'||BoardTiming.isButton(cell?.id)||['comparator','repeater','note_block','redstone_wire','composter','cake','respawn_anchor'].includes(cell?.id)||BoardTiming.isOpenable(cell?.id))){if(timingBusy()||timing.halted){status('请先在时序面板中完成本刻再操作。');return;}remember();if(timing.interactAt(pos,{id:selected.id,count:1,max:BoardTiming.maxStack(selected.id)})){timing.finish();syncTiming();renderTiming();if(!['note_block','redstone_wire'].includes(cell.id))audio.play(cell.id);status(cell.id==='note_block'?'音符盒音高：'+timing.get(pos).states.note+' / 24':'');persist();}else status(cell.id==='redstone_wire'?'仅十字粉和点粉可右键切换。':'附着方向或支撑不匹配，无法操作。');return;}
     if(timing?.moving?.has(pos.join(','))){status('移动中的方块不能拖动，请等到位后操作。');return;}
     if(timingBusy()&&e.button!==1){status('请先推进到本刻结束再编辑。');return;}canvas.setPointerCapture(e.pointerId);pointer={id:e.pointerId,mode:e.button===1?'pan':e.button===2?(cell?'move':'pan'):'paint',point,from,cell,parts:world.assemblyAt(from.x,from.y),last:null};hover=from;if(pointer.mode==='paint'){remember();paint(from);}canvas.style.cursor=pointer.mode==='pan'?'grabbing':pointer.mode==='move'?'move':'crosshair';});
   canvas.addEventListener('pointermove',e=>{const p=location(e);hover=cellAt(p);if(pointer?.id===e.pointerId){if(pointer.mode==='pan'){pan.x+=p.x-pointer.point.x;pan.y+=p.y-pointer.point.y;}else if(pointer.mode==='paint'){const from=cellAt(pointer.point),to=cellAt(p),steps=Math.max(Math.abs(to.x-from.x),Math.abs(to.y-from.y));for(let i=0;i<=steps;i++)paint({x:Math.round(from.x+(to.x-from.x)*i/(steps||1)),y:Math.round(from.y+(to.y-from.y)*i/(steps||1))});}pointer.point=p;}dirty=true;});
@@ -228,8 +234,8 @@
   canvas.addEventListener('wheel',e=>{e.preventDefault();if(pointer)return;const p=location(e),wx=(p.x-pan.x)/zoom,wy=(p.y-pan.y)/zoom;zoom=Math.max(10,Math.min(160,zoom*Math.exp(-e.deltaY*.0015)));pan={x:p.x-wx*zoom,y:p.y-wy*zoom};dirty=true;persist(false,true);},{passive:false});
   dialog.addEventListener('keydown',e=>{if(e.target.closest('input,select'))return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();(e.shiftKey?$('boardRedo'):$('boardUndo')).click();}if((e.ctrlKey||e.metaKey)&&e.code==='KeyS'){e.preventDefault();$('boardSave').click();}});
   $('boardSave').onclick=()=>{const blob=new Blob([JSON.stringify(capture(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='二维搭建.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);};
-  $('boardLoad').onclick=()=>$('boardFile').click();$('boardFile').onchange=async()=>{const file=$('boardFile').files[0];if(!file)return;try{if(file.size>20*1024*1024)throw new Error('文件超过 20 MB');const data=JSON.parse(await file.text()),packet=validatePacket(data,data.view==='top'?'top':data.view==='side'?'side':world.view);remember();persist(true);restore(packet);persist();status('');}catch(error){status('打开失败：'+error.message);}finally{$('boardFile').value='';}};
-  new ResizeObserver(()=>{if(dialog.open)resize();}).observe($('boardStage'));
+  $('boardLoad').onclick=()=>$('boardFile').click();$('boardFile').onchange=async()=>{const file=$('boardFile').files[0];if(!file)return;try{if(file.size>20*1024*1024)throw new Error('文件超过 20 MB');const data=JSON.parse(await file.text()),packet=validatePacket(data,data.view==='top'?'top':data.view==='side'?'side':world.view);remember();persist(true);restore(packet);storage.allowOverwrite(world.view);persist();status('');}catch(error){status('打开失败：'+error.message);}finally{$('boardFile').value='';}};
+  new ResizeObserver(()=>{if(dialog.open)resize();}).observe(canvas);
   atlas.onload=()=>{tileCache.clear();drawOptions();redrawPaletteIcons();dirty=true;};atlas.onerror=()=>status('贴图加载失败。');
   partsAtlas.onload=()=>{tileCache.clear();drawOptions();redrawPaletteIcons();dirty=true;};partsAtlas.onerror=()=>status('活塞头贴图加载失败。');partsAtlas.src='board-piston-parts.png';
   atlas.src='board-atlas.png';updateHistory();choose(selected);renderTiming();

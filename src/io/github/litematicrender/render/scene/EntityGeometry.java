@@ -731,9 +731,9 @@ public final class EntityGeometry {
                 parts(mesh, root, m, ensureTexture("minecraft:entity/conduit/base"), 32, 16, light);
             }
             case "minecraft:decorated_pot" -> {
-                model(mesh, baker.bake("minecraft:block/litematicrender_ebe_decorated_pot_base", 0, 0, 0, false), m.translate(-.5, -.5, -.5), light, null, null);
-                for (String side : List.of("north", "west", "east", "south")) {
-                    model(mesh, baker.bake("minecraft:block/litematicrender_pot_" + side + "_blank", 0, 0, 0, false), m.translate(-.5, -.5, -.5), light, null, null);
+                var pot = registry.getOrMissing("minecraft:decorated_pot").defaultState;
+                for (var part : baker.decoratedPot(pot, BlockEntityData.potPatterns(null))) {
+                    model(mesh, part, m.translate(-.5, -.5, -.5), light, null, null);
                 }
             }
             case "minecraft:copper_golem_statue" -> {
@@ -747,7 +747,7 @@ public final class EntityGeometry {
                 if (id.endsWith("_bed") && registry.has(id)) {
                     block(mesh, registry.getOrMissing(id).defaultState, m.translate(-.5, -.5, -.5), light);
                 } else if (BlockRegistry.isHead(id)) {
-                    var headModel = baker.bake("minecraft:block/litematicrender_steve_head", 0, 0, 0, false);
+                    var headModel = baker.playerHead();
                     model(mesh, headModel, m.translate(-.5, -.5, -.5), light, null, null);
                 }
             }

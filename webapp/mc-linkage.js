@@ -125,6 +125,7 @@ function scanZipMetadata(zipPath, { collectBlockstates = false, wantedFiles = []
     const wantedSet = new Set(wantedFiles);
     const files = {};
     const blockstates = [];
+    let models = false, textures = false;
     let pos = 0;
     while (pos + 46 <= cdSize) {
       if (cdBuf.readUInt32LE(pos) !== 0x02014b50) break;
@@ -140,6 +141,8 @@ function scanZipMetadata(zipPath, { collectBlockstates = false, wantedFiles = []
       if (nameEnd > cdSize) break;
       const name = cdBuf.subarray(nameStart, nameEnd).toString('utf8').replace(/\\/g, '/');
 
+      if (collectBlockstates && name.startsWith('assets/minecraft/models/') && name.endsWith('.json')) models = true;
+      if (collectBlockstates && name.startsWith('assets/minecraft/textures/') && name.endsWith('.png')) textures = true;
       if (collectBlockstates && name.startsWith('assets/minecraft/blockstates/') && name.endsWith('.json')) {
         const stem = name.slice('assets/minecraft/blockstates/'.length, -5);
         if (stem && !stem.includes('/')) blockstates.push('minecraft:' + stem);
@@ -152,7 +155,7 @@ function scanZipMetadata(zipPath, { collectBlockstates = false, wantedFiles = []
       }
       pos = nameEnd + extraLen + commentLen;
     }
-    return { valid: true, files, blockstates };
+    return { valid: true, files, blockstates, models, textures };
   } finally {
     fs.closeSync(fd);
   }
@@ -212,6 +215,7 @@ function parseVersionManifest(dirPath, folderName) {
         manifestPath: file,
         id: String(json.id || ''),
         inheritsFrom: String(json.inheritsFrom || ''),
+        jar: String(json.jar || ''),
         gameVersion,
         loader: loader || '原版 / 未识别加载器',
       };
@@ -220,26 +224,41 @@ function parseVersionManifest(dirPath, folderName) {
   return null;
 }
 
-function findClientJar(dirPath, folderName, inheritsFrom) {
-  const candidates = [];
-  if (folderName) candidates.push(path.join(dirPath, `${folderName}.jar`));
-  try {
-    for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.toLowerCase().endsWith('.jar')) {
-        const full = path.join(dirPath, entry.name);
-        if (!candidates.includes(full)) candidates.push(full);
-      }
-    }
-  } catch { }
-  if (inheritsFrom) {
-    candidates.push(path.resolve(dirPath, '..', inheritsFrom, `${inheritsFrom}.jar`));
+function findClient(dir) {
+  const name = path.basename(dir);
+  const manifest = parseVersionManifest(dir, name);
+  const candidates = new Set([path.join(dir, name + '.jar')]);
+  for (const id of [manifest?.jar, manifest?.inheritsFrom]) {
+    if (id && path.basename(id) === id && id !== '..') candidates.add(path.join(dir, '..', id, id + '.jar'));
   }
-  for (const file of candidates) {
+  for (const file of fs.readdirSync(dir).sort()) {
+    if (/\.jar$/i.test(file)) candidates.add(path.join(dir, file));
+  }
+  for (const jarPath of candidates) {
     try {
-      if (fs.existsSync(file) && fs.statSync(file).isFile()) return file;
-    } catch { }
+      const meta = scanZipMetadata(jarPath, { collectBlockstates: true, wantedFiles: ['version.json'] });
+      if (meta.valid && meta.blockstates.length && meta.models && meta.textures) {
+        return { jarPath, meta, manifest, name };
+      }
+    } catch { /* 跳过损坏或不可读取的候选 JAR。 */ }
   }
-  return '';
+  return null;
+}
+
+function resolveClient(root) {
+  let client = findClient(root);
+  const versions = path.join(root, 'versions');
+  if (!client && fs.existsSync(versions)) {
+    for (const entry of fs.readdirSync(versions, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const candidate = findClient(path.join(versions, entry.name));
+      if (!candidate) continue;
+      if (client) throw Error('检测到多个游戏实例，请进入 versions 选择具体版本目录。');
+      client = candidate;
+    }
+  }
+  if (!client) throw Error('找不到含方块状态、模型和贴图的客户端 JAR，请选择已安装的 Minecraft Java 版本目录。');
+  return client;
 }
 
 function parseOptionsResourcePacks(dirPath) {
@@ -413,47 +432,36 @@ async function inspectMcFolder(rawDir) {
   try { stat = await fsp.stat(resolved); } catch { stat = null; }
   if (!stat || !stat.isDirectory()) throw Error('所选路径不存在或不是文件夹：' + resolved);
 
-  const resourcepacksDir = path.join(resolved, 'resourcepacks');
-  let rpStat = null;
-  try { rpStat = await fsp.stat(resourcepacksDir); } catch { }
-  if (!rpStat || !rpStat.isDirectory()) {
-    throw Error('该文件夹内未找到 resourcepacks 目录，请选择 Minecraft 版本文件夹或 .minecraft 目录');
-  }
-
+  const { jarPath, meta, manifest, name } = resolveClient(resolved);
   const folderName = path.basename(resolved);
-  const manifest = parseVersionManifest(resolved, folderName);
-  const jarPath = findClientJar(resolved, folderName, manifest?.inheritsFrom || '');
-
+  const parent = path.dirname(resolved);
+  const isolated = ['options.txt', 'resourcepacks', 'mods', 'schematics'].some(item => fs.existsSync(path.join(resolved, item)));
+  const gameDir = !isolated && path.basename(parent) === 'versions' ? path.dirname(parent) : resolved;
+  const resourcepacksDir = path.join(gameDir, 'resourcepacks');
   let gameVersion = manifest?.gameVersion || '';
   let dataVersion = 0;
-  let targetBlockIds = [];
-  if (jarPath) {
+  const targetBlockIds = meta.blockstates;
+  if (meta.files['version.json']) {
     try {
-      const jarMeta = scanZipMetadata(jarPath, { collectBlockstates: true, wantedFiles: ['version.json'] });
-      if (jarMeta.valid) {
-        targetBlockIds = jarMeta.blockstates;
-        if (jarMeta.files['version.json']) {
-          const vj = JSON.parse(jarMeta.files['version.json'].toString('utf8'));
-          if (vj?.name || vj?.id) gameVersion = String(vj.name || vj.id);
-          if (Number.isInteger(vj?.world_version) && vj.world_version > 0) dataVersion = vj.world_version;
-        }
-      }
-    } catch { }
+      const vj = JSON.parse(meta.files['version.json'].toString('utf8'));
+      if (vj?.name || vj?.id) gameVersion = String(vj.name || vj.id);
+      if (Number.isInteger(vj?.world_version) && vj.world_version > 0) dataVersion = vj.world_version;
+    } catch { /* 旧客户端可以使用版本清单中的版本号。 */ }
   }
   if (!gameVersion) {
-    const m = folderName.match(/(\d+\.\d+(?:\.\d+)?)/);
+    const m = name.match(/(\d+\.\d+(?:\.\d+)?)/);
     if (m) gameVersion = m[1];
   }
   if (!dataVersion && gameVersion) {
     dataVersion = inferDataVersionFromLabel(gameVersion);
   }
 
-  const options = parseOptionsResourcePacks(resolved);
+  const options = parseOptionsResourcePacks(gameDir);
   const resourcepacks = scanResourcepacks(resourcepacksDir, options.enabledNames);
-  const schematicsDir = path.join(resolved, 'schematics');
+  const schematicsDir = path.join(gameDir, 'schematics');
   const hasSchematicsDir = fs.existsSync(schematicsDir) && fs.statSync(schematicsDir).isDirectory();
   const schematics = hasSchematicsDir ? scanSchematics(schematicsDir) : [];
-  const modsInfo = scanMods(path.join(resolved, 'mods'));
+  const modsInfo = scanMods(path.join(gameDir, 'mods'));
 
   return {
     root: resolved,
