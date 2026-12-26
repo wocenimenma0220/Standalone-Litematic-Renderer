@@ -25,6 +25,7 @@ BrowserWindow.prototype.show = function () {
   this.showInactive();
 };
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('force-device-scale-factor', '1');
 
 const settingsModule = require(path.join(root, 'webapp/ui-settings'));
 const OriginalSettings = settingsModule.UiSettings;

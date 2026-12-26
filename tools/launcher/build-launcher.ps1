@@ -55,5 +55,6 @@ Write-Host "compiler: $csc"
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
 
 $fi = Get-Item $exe
-$sha = (Get-FileHash $exe -Algorithm SHA256).Hash
+$shaBytes = [Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($exe))
+$sha = ([BitConverter]::ToString($shaBytes)).Replace('-', '')
 Write-Host ("`nbuilt {0}  ({1:N0} bytes)  sha256={2}" -f $exe, $fi.Length, $sha)

@@ -35,7 +35,7 @@ app.once('browser-window-created',(_event,win)=>{
         showPreviewStage=function(stage){originalStage(stage);directStages.push({stage,text:els.busyText.textContent,at:performance.now()});};
         state.projectionMode='auto';$('projectionMode').value='auto';
         await loadFile(${JSON.stringify(fixture)});
-        window.directCheck=()=>{if(!state.viewReady||state.view.stream)throw Error('完整模型误入分块路径');if(els.status.textContent!=='3D 视图已就绪。')throw Error('就绪提示未结束');if(els.preloadInfo.textContent!=='完整加载无需分块预渲染。')throw Error('完整加载仍提示分块预渲染');};
+        window.directCheck=()=>{if(!state.viewReady||state.view.stream)throw Error('完整模型误入分块路径');if(els.status.textContent!=='就绪')throw Error('就绪提示未结束');if(els.preloadInfo.textContent!=='完整加载无需分块预渲染。')throw Error('完整加载仍提示分块预渲染');};
         directCheck();return{quads:state.view.quadCount,messages:directBusyMessages.slice(),info:state.info,stages:directStages.slice()};
       })()`);
       assert(initial.quads>0);assert(!initial.messages.some(text=>text.includes('分块')));

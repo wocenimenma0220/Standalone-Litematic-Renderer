@@ -1,9 +1,10 @@
-param(
+﻿param(
     [Parameter(Mandatory=$true)][string]$Java,
     [Parameter(Mandatory=$true)][string]$Classes,
     [Parameter(Mandatory=$true)][string]$PipelineHome
 )
 $ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 # 将渲染管线自建的最小资源封装成同名版本 JAR，供 CLI 和桌面联动共用。
@@ -11,7 +12,16 @@ $fixture=Join-Path $PipelineHome 'fixture'
 New-Item -ItemType Directory -Force -Path $fixture | Out-Null
 $jar=Join-Path $fixture 'fixture.jar'
 if(Test-Path -LiteralPath $jar){Remove-Item -LiteralPath $jar -Force}
-[IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PipelineHome 'assets/vanilla'),$jar)
+$srcRoot = [IO.Path]::GetFullPath((Join-Path $PipelineHome 'assets/vanilla'))
+$zip = [IO.Compression.ZipFile]::Open($jar, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in Get-ChildItem -LiteralPath $srcRoot -Recurse -File) {
+        $rel = $f.FullName.Substring($srcRoot.Length + 1).Replace('\', '/')
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $rel) | Out-Null
+    }
+} finally {
+    $zip.Dispose()
+}
 
 $schematic=Join-Path $PipelineHome 'pipeline.litematic'
 $image=Join-Path $PipelineHome 'fixture-cli.png'

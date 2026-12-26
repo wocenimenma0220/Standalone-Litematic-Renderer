@@ -6,7 +6,8 @@
   min-height: 0;
   box-sizing: border-box;
   background: var(--bg-card);
-  border-top: 1px solid var(--line-subtle);
+  border-top: 1px solid var(--line-card);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.28);
   overflow-y: auto;
   z-index: 20;
 }
@@ -61,6 +62,18 @@
   max-width: 240px;
   padding: 5px 10px;
   font-size: 12px;
+}
+
+#projectionExport {
+  background: rgba(65, 127, 237, 0.16);
+  border-color: rgba(105, 162, 255, 0.36);
+  color: #a8cdff;
+}
+
+#projectionExport:hover:not(:disabled) {
+  background: rgba(65, 127, 237, 0.28);
+  border-color: var(--accent-border);
+  color: #ffffff;
 }
 
 #projectionDebug {

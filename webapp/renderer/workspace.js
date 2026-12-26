@@ -29,6 +29,16 @@ const workspace = (() => {
     else if (editing || current === 'output') showPanel('view', false);
   }
 
+  function syncSliderFills() {
+    for (const input of document.querySelectorAll('.sidebar input[type="range"]')) {
+      const min = Number(input.min || 0);
+      const max = Number(input.max || 100);
+      const val = Number(input.value);
+      const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 0;
+      input.style.setProperty('--slider-pct', pct + '%');
+    }
+  }
+
   function updateStatus() {
     const info = state.info;
     const cpu = state.cpuPreview || state.previewBackend === 'cpu';
@@ -38,6 +48,7 @@ const workspace = (() => {
     $('startOpen').textContent = state.resourcesLoaded ? '打开文件' : '选择游戏实例';
     $('startOpen').disabled = els.open.disabled;
     document.body.classList.toggle('has-file', !!state.file);
+    syncSliderFills();
   }
 
   function showError(message) {
@@ -69,6 +80,11 @@ const workspace = (() => {
       $('toggleStats').setAttribute('aria-pressed', String(!hidden));
       $('toggleStats').title = hidden ? '显示渲染统计' : '隐藏渲染统计';
     });
+    const onRangeEvent = (e) => {
+      if (e.target && e.target.matches?.('.sidebar input[type="range"]')) syncSliderFills();
+    };
+    document.addEventListener('input', onRangeEvent);
+    document.addEventListener('change', onRangeEvent);
     updateStatus();
   }
 
@@ -76,32 +92,64 @@ const workspace = (() => {
   const axis = document.getElementById('axisWidget').getContext('2d');
   let lastYaw, lastPitch;
   function drawAxes(yaw, pitch) {
+    syncSliderFills();
     if (yaw === lastYaw && pitch === lastPitch) return;
     lastYaw = yaw;
     lastPitch = pitch;
     const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;
     const axes = [
-      ['X', '#ff8186', Math.cos(a), -Math.sin(b) * Math.sin(a), -Math.cos(b) * Math.sin(a)],
-      ['Y', '#89d894', 0, -Math.cos(b), Math.sin(b)],
-      ['Z', '#7eb2ff', Math.sin(a), Math.sin(b) * Math.cos(a), Math.cos(b) * Math.cos(a)],
+      ['X', '#ff8186', 'rgba(255, 129, 134, 0.25)', Math.cos(a), -Math.sin(b) * Math.sin(a), -Math.cos(b) * Math.sin(a)],
+      ['Y', '#89d894', 'rgba(137, 216, 148, 0.25)', 0, -Math.cos(b), Math.sin(b)],
+      ['Z', '#7eb2ff', 'rgba(126, 178, 255, 0.25)', Math.sin(a), Math.sin(b) * Math.cos(a), Math.cos(b) * Math.cos(a)],
     ];
     axis.setTransform(2, 0, 0, 2, 80, 80);
     axis.clearRect(-40, -40, 80, 80);
+
+    // Subtle frosted dark circular disc backdrop
+    axis.beginPath();
+    axis.arc(0, 0, 36.5, 0, Math.PI * 2);
+    axis.fillStyle = 'rgba(18, 22, 29, 0.56)';
+    axis.fill();
+    axis.lineWidth = 1;
+    axis.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+    axis.stroke();
+
+    axis.lineCap = 'round';
     axis.font = 'bold 10px Segoe UI';
     axis.textAlign = 'center';
     axis.textBaseline = 'middle';
-    axis.lineWidth = 1.6;
-    for (const [label, color, x, y] of axes.sort((p, q) => p[4] - q[4])) {
-      axis.strokeStyle = axis.fillStyle = color;
+
+    // Faint negative axis stubs behind origin
+    axis.lineWidth = 1.2;
+    for (const [, , faint, x, y] of axes) {
+      axis.strokeStyle = faint;
       axis.beginPath();
       axis.moveTo(0, 0);
-      axis.lineTo(x * 29, y * 29);
+      axis.lineTo(-x * 13, -y * 13);
+      axis.stroke();
+    }
+
+    // Origin dot
+    axis.beginPath();
+    axis.arc(0, 0, 2.2, 0, Math.PI * 2);
+    axis.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    axis.fill();
+
+    for (const [label, color, , x, y] of axes.sort((p, q) => p[5] - q[5])) {
+      axis.strokeStyle = axis.fillStyle = color;
+      axis.lineWidth = 2;
+      axis.beginPath();
+      axis.moveTo(0, 0);
+      axis.lineTo(x * 27, y * 27);
       axis.stroke();
       axis.beginPath();
-      axis.arc(x * 29, y * 29, 7.5, 0, Math.PI * 2);
+      axis.arc(x * 27, y * 27, 7.6, 0, Math.PI * 2);
       axis.fill();
-      axis.fillStyle = '#19212c';
-      axis.fillText(label, x * 29, y * 29);
+      axis.lineWidth = 1;
+      axis.strokeStyle = 'rgba(18, 22, 29, 0.55)';
+      axis.stroke();
+      axis.fillStyle = '#141922';
+      axis.fillText(label, x * 27, y * 27 + 0.3);
     }
   }
   return { initialize, showPanel, syncMode, updateStatus, showError, drawAxes };

@@ -13,10 +13,6 @@
 
 在 Windows 上查看和编辑 Minecraft Java 版结构，统计材料，导出 PNG、旋转 GIF 或双视角展示图。首次使用时选择本地游戏实例，之后可直接打开 `.litematic`、`.nbt` 和 `.schem` 文件。
 
-- 作者 **LiteKinda**：[B 站主页](https://space.bilibili.com/107835436?spm_id_from=333.788.0.0)
-- **XeKr 红显材质包**（**XeKr**）：[B 站主页](https://space.bilibili.com/5930630?spm_id_from=333.788.upinfo.head.click) | [Modrinth 下载](https://modrinth.com/resourcepack/xk-redstone-display/versions)
-- **护眼大补丸**（**黑山大叔**）：[B 站主页](https://space.bilibili.com/19428259?spm_id_from=333.788.upinfo.detail.click)
-
 ---
 
 ## 获取与快速开始
@@ -46,7 +42,7 @@
 
 - 拖动旋转，滚轮缩放。顶部可切换预设视角，按 `V` 进入漫游。画布右上角的坐标轴跟随视角旋转。
 - 左侧选择工具，右侧显示对应参数。点击右上角的侧栏按钮可收起面板。底部显示渲染状态，控制台和性能统计按需打开。
-- 大型投影分块加载。可在资源面板调整材质包，也可在游戏实例中切换本地版本并配置方块映射。
+- 大型投影分块加载；直连本地 Minecraft Java 客户端 JAR 并程序化绘制箱子、铜箱子、潜影盒、钟、饰纹陶罐与玩家头颅等方块实体。可在资源面板调整材质包（兼容光影 PBR 材质包自动过滤法线/高光图、全语言 Unicode 告示牌、跨版本方块差异映射及 36+ 装饰/展示与常见生物实体静态渲染）。
 
 ### 2. 导出与自动出图
 
