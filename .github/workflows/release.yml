@@ -75,7 +75,11 @@ jobs:
             gh release upload $tag @files --clobber
           } else {
             if (Test-Path -LiteralPath 'docs/修复记录.md') {
-              gh release create $tag @files --title "投影渲染 $($rel.display)" --notes-file 'docs/修复记录.md'
+              $notesCopy = Join-Path (Resolve-Path -LiteralPath 'dist').Path 'ReleaseNotes.md'
+              $notesSource = (Resolve-Path -LiteralPath 'docs/修复记录.md').Path
+              $notesText = ([IO.File]::ReadAllText($notesSource, [Text.Encoding]::UTF8) -split '<details>\s*<summary>历史版本')[0].Trim() + "`n"
+              [IO.File]::WriteAllText($notesCopy, $notesText, [Text.UTF8Encoding]::new($false))
+              gh release create $tag @files --title "投影渲染 $($rel.display)" --notes-file $notesCopy
             } else {
               gh release create $tag @files --title "投影渲染 $($rel.display)" --notes "提供 **便携 ZIP 版**、**Windows 安装版（支持应用内自动补丁更新）** 与 **增量代码补丁包**。"
             }

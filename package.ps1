@@ -309,7 +309,7 @@ if (-not $SkipElectron) {
         publishedAt = [DateTime]::UtcNow.ToString('o')
         runtimeSignature = $releaseInfo.runtimeSignature
         releaseUrl = "https://github.com/$($releaseInfo.repo)/releases/tag/$tag"
-        notes = "投影渲染 $($releaseInfo.display) UI 更新和 Bug 修复。首次使用请在「游戏实例」中选择本地 Minecraft Java 版目录。"
+        notes = "投影渲染 $($releaseInfo.display) 修了一下图标bug。"
         portable = [ordered]@{
             name = $zipFileName
             url = "https://github.com/$($releaseInfo.repo)/releases/download/$tag/$zipFileName"

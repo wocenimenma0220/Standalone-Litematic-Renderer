@@ -81,6 +81,9 @@ internal static class Launcher
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = false)]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AttachConsole(uint dwProcessId);
 
@@ -115,6 +118,8 @@ internal static class Launcher
     private const uint MB_ICONERROR = 0x00000010u;
     private const uint MB_SETFOREGROUND = 0x00010000u;
     private const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFFu;
+    private const int SHCNE_ASSOCCHANGED = 0x08000000;
+    private const uint SHCNF_IDLIST = 0x0000;
 
 
     private static string _root;
@@ -585,6 +590,8 @@ internal static class Launcher
             }
             catch (Exception) { }
 
+            RefreshDocumentFileIconIfOwned();
+
             TryDeleteFile(pendingFile);
             TryDeleteDirectory(Path.Combine(_root, @"updates\staging"));
             PruneOldBackups(Path.Combine(_root, @"updates\backup"), 1);
@@ -726,6 +733,61 @@ internal static class Launcher
     private static void TryDeleteDirectory(string path)
     {
         try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch (Exception) { }
+    }
+
+    private static string NormalizePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return "";
+        try { return Path.GetFullPath(path.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch (Exception) { return ""; }
+    }
+
+    private static bool IsPathUnderRoot(string candidatePath, string rootDir)
+    {
+        string cand = NormalizePath(candidatePath);
+        string root = NormalizePath(rootDir);
+        if (string.IsNullOrEmpty(cand) || string.IsNullOrEmpty(root)) return false;
+        if (string.Equals(cand, root, StringComparison.OrdinalIgnoreCase)) return true;
+        return cand.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string ExtractExeFromCommand(string command)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return "";
+        string s = command.Trim();
+        if (s.StartsWith("\"", StringComparison.Ordinal))
+        {
+            int end = s.IndexOf('"', 1);
+            return end > 1 ? s.Substring(1, end - 1) : "";
+        }
+        int exeIdx = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        if (exeIdx >= 0) return s.Substring(0, exeIdx + 4).Trim();
+        int sp = s.IndexOf(' ');
+        return sp > 0 ? s.Substring(0, sp) : s;
+    }
+
+    private static void RefreshDocumentFileIconIfOwned()
+    {
+        try
+        {
+            string projectionIcon = Path.Combine(_root, @"webapp\projection-file.ico");
+            if (!File.Exists(projectionIcon)) return;
+
+            string openCommand = "";
+            using (RegistryKey cmdKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes\LiteKinda.ProjectionPreview\shell\open\command", false))
+            {
+                if (cmdKey != null) openCommand = Convert.ToString(cmdKey.GetValue("")) ?? "";
+            }
+            string registeredExe = ExtractExeFromCommand(openCommand);
+            if (!IsPathUnderRoot(registeredExe, _root)) return;
+
+            using (RegistryKey iconKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\LiteKinda.ProjectionPreview\DefaultIcon"))
+            {
+                if (iconKey != null) iconKey.SetValue("", "\"" + projectionIcon + "\",0");
+            }
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, IntPtr.Zero, IntPtr.Zero);
+        }
+        catch (Exception) { }
     }
 
     // 图形模式使用消息框报告错误，命令行模式写入标准错误。
