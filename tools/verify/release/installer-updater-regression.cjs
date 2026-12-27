@@ -132,6 +132,8 @@ async function run() {
   // Create mock GitHub HTTP server
   let manifestPayload = null;
   const server = http.createServer((req, res) => {
+    // Synchronous installer builds can outlast a pooled socket's keep-alive timeout.
+    res.setHeader('Connection', 'close');
     if (req.url === '/latest.json') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(manifestPayload));
@@ -151,10 +153,10 @@ async function run() {
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const testRegRoot = `Software\\LiteKindaTest\\Verify-${process.pid}-${Date.now()}`;
-  const realUninstallSnap = inspectReg('Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LiteKindaProjectionPreview', ['InstallLocation', 'DisplayVersion']);
-  const realAssocSnap = inspectReg('Software\\Classes\\.litematic', ['']);
 
   try {
+    const realUninstallSnap = inspectReg('Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\LiteKindaProjectionPreview', ['InstallLocation', 'DisplayVersion']);
+    const realAssocSnap = inspectReg('Software\\Classes\\.litematic', ['']);
     manifestPayload = {
       version: '9.9.0',
       tag: 'v9.9.0',
@@ -253,7 +255,8 @@ async function run() {
     // Test bad SHA-256 rejection
     const iUpdater = new AppUpdater({ home: installedHome });
     manifestPayload.patch.sha256 = '0'.repeat(64);
-    await iUpdater.check({ manifestUrl: `${baseUrl}/latest.json` });
+    const corruptCheck = await iUpdater.check({ manifestUrl: `${baseUrl}/latest.json` });
+    assert.equal(corruptCheck.updateKind, 'patch', corruptCheck.error ?? undefined);
     await assert.rejects(() => iUpdater.downloadAndStagePatch(), /SHA-256 校验失败/);
     assert.equal(fs.existsSync(path.join(installedHome, 'updates/pending-update.json')), false);
 
