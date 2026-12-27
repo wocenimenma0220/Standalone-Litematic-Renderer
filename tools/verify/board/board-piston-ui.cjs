@@ -1,4 +1,4 @@
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,openBoardMode}=require('./browser-runtime.cjs');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{
   const browser=await chromium.launch({headless:true,channel:'msedge',args:['--allow-file-access-from-files']});
@@ -6,7 +6,7 @@ const path=require('node:path'),fs=require('node:fs'),assert=require('node:asser
     const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
     page.on('pageerror',e=>{if(e.stack?.includes('/board'))errors.push(e.message);});
     await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));
-    await page.locator('#menuBoard').click();await page.locator('#boardViewSide').click();await page.locator('#boardPause').click();
+    await openBoardMode(page);await page.locator('#boardViewSide').click();await page.locator('#boardPause').click();
     await page.locator('#boardTabs button').filter({hasText:'全部',exact:true}).click();
     const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const load=async(data)=>{await page.locator('#boardFile').setInputFiles({name:'test.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:2,view:'side',zoom:48,pan:{x:200,y:120},...data}))});await page.waitForFunction(()=>document.getElementById('boardFile').value==='');await settle();};

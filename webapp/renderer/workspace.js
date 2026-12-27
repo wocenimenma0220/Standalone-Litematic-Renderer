@@ -48,6 +48,7 @@ const workspace = (() => {
     $('startOpen').textContent = state.resourcesLoaded ? '打开文件' : '选择游戏实例';
     $('startOpen').disabled = els.open.disabled;
     document.body.classList.toggle('has-file', !!state.file);
+    window.McVersionUi?.syncStatusVersion?.();
     syncSliderFills();
   }
 
@@ -98,24 +99,24 @@ const workspace = (() => {
     lastPitch = pitch;
     const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;
     const axes = [
-      ['X', '#ff8186', 'rgba(255, 129, 134, 0.25)', Math.cos(a), -Math.sin(b) * Math.sin(a), -Math.cos(b) * Math.sin(a)],
-      ['Y', '#89d894', 'rgba(137, 216, 148, 0.25)', 0, -Math.cos(b), Math.sin(b)],
-      ['Z', '#7eb2ff', 'rgba(126, 178, 255, 0.25)', Math.sin(a), Math.sin(b) * Math.cos(a), Math.cos(b) * Math.cos(a)],
+      ['X', '#c84b4b', 'rgba(200, 75, 75, 0.22)', Math.cos(a), -Math.sin(b) * Math.sin(a), -Math.cos(b) * Math.sin(a)],
+      ['Y', '#277b59', 'rgba(39, 123, 89, 0.22)', 0, -Math.cos(b), Math.sin(b)],
+      ['Z', '#2c6b9e', 'rgba(44, 107, 158, 0.22)', Math.sin(a), Math.sin(b) * Math.cos(a), Math.cos(b) * Math.cos(a)],
     ];
     axis.setTransform(2, 0, 0, 2, 80, 80);
     axis.clearRect(-40, -40, 80, 80);
 
-    // Subtle frosted dark circular disc backdrop
+    // Subtle frosted parchment circular disc backdrop
     axis.beginPath();
     axis.arc(0, 0, 36.5, 0, Math.PI * 2);
-    axis.fillStyle = 'rgba(18, 22, 29, 0.56)';
+    axis.fillStyle = 'rgba(253, 251, 250, 0.86)';
     axis.fill();
     axis.lineWidth = 1;
-    axis.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+    axis.strokeStyle = 'rgba(39, 37, 30, 0.14)';
     axis.stroke();
 
     axis.lineCap = 'round';
-    axis.font = 'bold 10px Segoe UI';
+    axis.font = '500 10px Inter, Segoe UI, sans-serif';
     axis.textAlign = 'center';
     axis.textBaseline = 'middle';
 
@@ -132,7 +133,7 @@ const workspace = (() => {
     // Origin dot
     axis.beginPath();
     axis.arc(0, 0, 2.2, 0, Math.PI * 2);
-    axis.fillStyle = 'rgba(255, 255, 255, 0.45)';
+    axis.fillStyle = 'rgba(39, 37, 30, 0.35)';
     axis.fill();
 
     for (const [label, color, , x, y] of axes.sort((p, q) => p[5] - q[5])) {
@@ -146,9 +147,9 @@ const workspace = (() => {
       axis.arc(x * 27, y * 27, 7.6, 0, Math.PI * 2);
       axis.fill();
       axis.lineWidth = 1;
-      axis.strokeStyle = 'rgba(18, 22, 29, 0.55)';
+      axis.strokeStyle = 'rgba(253, 251, 250, 0.9)';
       axis.stroke();
-      axis.fillStyle = '#141922';
+      axis.fillStyle = '#fdfbfa';
       axis.fillText(label, x * 27, y * 27 + 0.3);
     }
   }

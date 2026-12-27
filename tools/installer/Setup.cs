@@ -563,11 +563,14 @@ internal static class SetupProgram
     private static void RegisterFileAssociations(RegPaths paths, string appExe)
     {
         string[] exts = new[] { ".litematic", ".nbt", ".schem" };
+        string installRoot = Path.GetDirectoryName(appExe) ?? "";
+        string projectionIcon = Path.Combine(installRoot, "webapp", "projection-file.ico");
+        string documentIcon = File.Exists(projectionIcon) ? projectionIcon : appExe;
         using (RegistryKey prog = Registry.CurrentUser.CreateSubKey(paths.ClassesRoot + @"\" + ProgId))
         {
             prog.SetValue("", "Minecraft 投影或结构文件");
             prog.SetValue("FriendlyTypeName", "Minecraft 投影或结构文件");
-            using (RegistryKey icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + appExe + "\",0");
+            using (RegistryKey icon = prog.CreateSubKey("DefaultIcon")) icon.SetValue("", "\"" + documentIcon + "\",0");
             using (RegistryKey openKey = prog.CreateSubKey(@"shell\open"))
             {
                 openKey.SetValue("FriendlyAppName", "投影渲染");

@@ -4,9 +4,10 @@
 
 const $ = (id) => document.getElementById(id);
 document.title = '投影渲染';
-document.querySelector('.appname').textContent='投影渲染';
 const appVersionBadge=$('appVersionBadge');
 if(appVersionBadge)appVersionBadge.textContent=AppVersion.display.toUpperCase();
+const titlebarAppVersion=$('titlebarAppVersion');
+if(titlebarAppVersion)titlebarAppVersion.textContent=AppVersion.display;
 function entitySummary(report){
   if(!report?.saved)return '';
   return `  实体 ${report.rendered} / ${report.saved}`+(report.unsupported?`  ${report.unsupported} 个实体暂未显示`:'');
@@ -65,6 +66,8 @@ const els = {
   sidebar: $('sidebar'),
   sidebarPanel: $('sidebarPanel'),
   toggleSidebar: $('btnToggleSidebar'),
+  toolRail: $('toolRail'),
+  toggleToolRail: $('btnToggleToolRail'),
   importBackground: $('btnImportBackground'),
   fullscreen: $('btnFullscreen'),
   welcome: $('welcomeDialog'),
@@ -128,6 +131,8 @@ const state = {
   background: null,
   fullscreen: false,
   sidebarCollapsed: false,
+  toolRailCollapsed: false,
+  recentProjections: [],
   inspectGeneration: 0,
   inspectedBlock: null,
 };
@@ -151,6 +156,53 @@ function log(message, cls) {
 function setStatus(text, cls) {
   els.status.textContent = text;
   els.dot.className = 'dot' + (cls ? ' ' + cls : '');
+  const brand = els.dot.parentElement;
+  if (brand) {
+    brand.classList.toggle('is-idle', cls === 'ok' && (text === '就绪' || text === '引擎就绪'));
+    brand.classList.toggle('is-err', cls === 'err');
+  }
+}
+
+function renderRecentHistory(entries) {
+  const list = $('recentHistoryList');
+  const empty = $('recentHistoryEmpty');
+  if (!list || !empty) return;
+
+  state.recentProjections = Array.isArray(entries) ? entries : [];
+  list.replaceChildren();
+  empty.hidden = state.recentProjections.length > 0;
+
+  for (const item of state.recentProjections) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'recent-history-item';
+    button.title = item.path || item.name || '';
+
+    const icon = document.createElement('img');
+    icon.className = 'recent-history-icon';
+    icon.src = '../projection-file.svg';
+    icon.alt = '';
+    icon.draggable = false;
+
+    const copy = document.createElement('span');
+    copy.className = 'recent-history-copy';
+    const name = document.createElement('span');
+    name.className = 'recent-history-name';
+    name.textContent = item.name || '未命名投影';
+
+    const meta = document.createElement('span');
+    meta.className = 'recent-history-meta';
+    const model = item.gameVersion && item.gameVersion !== '未绑定' ? `Minecraft ${item.gameVersion}` : '未绑定';
+    const blockCount = Number.isFinite(item.totalBlocks) ? `${Number(item.totalBlocks).toLocaleString()} 方块` : '';
+    meta.textContent = [model, blockCount].filter(Boolean).join(' · ');
+
+    copy.append(name, meta);
+    button.append(icon, copy);
+    button.addEventListener('click', () => {
+      if (item.path) loadFile(item.path).catch(error => log('重新打开历史投影失败：' + error.message, 'err'));
+    });
+    list.append(button);
+  }
 }
 
 function setBusy(on, text) {
@@ -1086,6 +1138,21 @@ els.toggleSidebar.addEventListener('click', async () => {
   catch (error) { log('面板设置保存失败：' + error.message, 'err'); }
 });
 
+function applyToolRailCollapsed(collapsed) {
+  state.toolRailCollapsed = collapsed === true;
+  els.toolRail.classList.toggle('collapsed', state.toolRailCollapsed);
+  const label = state.toolRailCollapsed ? '展开侧栏' : '收起侧栏';
+  els.toggleToolRail.title = label;
+  els.toggleToolRail.setAttribute('aria-label', label);
+  els.toggleToolRail.setAttribute('aria-expanded', String(!state.toolRailCollapsed));
+  requestAnimationFrame(drawView);
+}
+els.toggleToolRail.addEventListener('click', async () => {
+  applyToolRailCollapsed(!state.toolRailCollapsed);
+  try { await window.appUi.setToolRailCollapsed(state.toolRailCollapsed); }
+  catch (error) { log('侧栏设置保存失败：' + error.message, 'err'); }
+});
+
 async function dismissWelcome(forever) {
   try { await window.appUi.dismissWelcome(forever); els.welcome.close(); }
   catch (error) {
@@ -1123,7 +1190,6 @@ window.__uiReady = (async () => {
     setShortcutBindings(settings.keybindings);
     els.lightingEnabled.checked=settings.lightingEnabled!==false;
     els.showCoordinates.checked=settings.showCoordinates===true;
-    $('clearCacheOnExit').checked=settings.clearCacheOnExit!==false;
     state.lodPreview=settings.lodPreview!==false;els.lodPreview.checked=state.lodPreview;
     state.geometryBudgetMB=settings.geometryBudgetMB??256;els.geometryBudget.value=String(state.geometryBudgetMB);
     state.preloadMode=settings.preloadMode??'streaming';els.preloadMode.value=state.preloadMode;
@@ -1132,6 +1198,8 @@ window.__uiReady = (async () => {
     els.realLighting.checked = settings.realLighting === true;
     useBackground(settings.background);
     applySidebarCollapsed(settings.sidebarCollapsed);
+    applyToolRailCollapsed(settings.toolRailCollapsed);
+    renderRecentHistory(settings.recentProjections);
     window.__initialUiSettings = settings;
     window.McVersionUi?.initFromSettings(settings);
     window.SheetStudioUi?.initFromSettings?.(settings);
@@ -1268,18 +1336,46 @@ function toggleSettingsMenu(force) {
   const show = force === undefined ? drop.classList.contains('hidden') : !!force;
   drop.classList.toggle('hidden', !show);
   if (btn) btn.setAttribute('aria-expanded', String(show));
-  if (show) els.menuFileDrop?.classList.add('hidden');
+  if (show) {
+    els.menuFileDrop?.classList.add('hidden');
+    toggleWorkspaceModeMenu(false);
+  }
 }
 
 function toggleFileMenu(force) {
   const show = force === undefined ? els.menuFileDrop.classList.contains('hidden') : force;
   els.menuFileDrop.classList.toggle('hidden', !show);
-  if (show) toggleSettingsMenu(false);
+  if (show) {
+    toggleSettingsMenu(false);
+    toggleWorkspaceModeMenu(false);
+  }
+}
+
+function toggleWorkspaceModeMenu(force) {
+  const button = $('brandMenuButton');
+  const drop = $('workspaceModeMenu');
+  if (!button || !drop) return;
+  const show = force === undefined ? drop.classList.contains('hidden') : !!force;
+  drop.classList.toggle('hidden', !show);
+  button.setAttribute('aria-expanded', String(show));
+  if (show) {
+    els.menuFileDrop?.classList.add('hidden');
+    toggleSettingsMenu(false);
+  }
 }
 
 els.menuFile.addEventListener('click', (e) => {
   e.stopPropagation();
   toggleFileMenu();
+});
+
+$('brandMenuButton')?.addEventListener('click', event => {
+  event.stopPropagation();
+  toggleWorkspaceModeMenu();
+});
+$('workspaceModeMenu')?.addEventListener('click', event => {
+  event.stopPropagation();
+  if (event.target.closest('button')) toggleWorkspaceModeMenu(false);
 });
 
 $('menuSettings')?.addEventListener('click', (e) => {
@@ -1291,6 +1387,7 @@ $('menuSettingsDrop')?.addEventListener('click', (e) => e.stopPropagation());
 document.addEventListener('click', () => {
   toggleFileMenu(false);
   toggleSettingsMenu(false);
+  toggleWorkspaceModeMenu(false);
 });
 els.menuFileDrop.addEventListener('click', (e) => e.stopPropagation());
 
@@ -1442,6 +1539,13 @@ async function loadFile(file) {
     if (info.unresolved) log('存在无法解析的资源：' + JSON.stringify(info.unresolved), 'err');
     setBusy(false);
     window.McVersionUi?.handleSchematicOpened(info);
+    window.appUi.recordRecentProjection({
+      path: file,
+      name: info.name,
+      gameVersion: state.defaultGameVersion || '未绑定',
+      totalBlocks: info.totalBlocks,
+    }).then(result => renderRecentHistory(result.recentProjections))
+      .catch(error => log('历史记录保存失败：' + error.message, 'err'));
     if (state.sheetMode) {
       await exportShowcaseSheet({ auto: true, openingToken: opening });
       return;
@@ -2168,6 +2272,7 @@ function escapeHtml(s) {
 function applyResourceList(res) {
   state.resourcesLoaded=true;
   state.defaultGameVersion = res.gameVersion;
+  window.McVersionUi?.syncStatusVersion?.();
   state.clientJar = res.jarPath;
   renderPackList();
 }
@@ -2405,11 +2510,6 @@ async function configureSceneCache(clear=false) {
   finally{updateButtons();}
 }
 $('sceneCacheLimit').addEventListener('change',()=>configureSceneCache(false));$('sceneCacheClear').addEventListener('click',()=>configureSceneCache(true));
-$('clearCacheOnExit').addEventListener('change',async()=>{
-  const input=$('clearCacheOnExit'),enabled=input.checked;input.disabled=true;
-  try{await window.appUi.setClearCacheOnExit(enabled);}catch(error){input.checked=!enabled;log('保存退出清理设置失败：'+error.message,'err');}
-  finally{input.disabled=false;}
-});
 window.__uiReady?.then(()=>refreshSceneCacheInfo().catch(()=>{}));
 
 installMaterialsPanel({$,els,state,log,toggleFileMenu});

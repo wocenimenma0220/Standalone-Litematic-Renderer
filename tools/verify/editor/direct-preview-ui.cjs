@@ -1,6 +1,7 @@
 'use strict';
-const {app,BrowserWindow}=require('electron');
+const {app,BrowserWindow,dialog}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+dialog.showMessageBox=async()=>({response:0});
 const root=path.resolve(process.argv[2]||path.join(__dirname,'../../..'));
 const out=path.join(__dirname,'../direct-preview-output');fs.mkdirSync(out,{recursive:true});
 process.argv=process.argv.slice(0,2);app.setPath('userData',path.join(out,'electron'));

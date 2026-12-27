@@ -1,5 +1,5 @@
 'use strict';
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,openBoardMode}=require('./browser-runtime.cjs');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true,channel:'msedge',args:['--allow-file-access-from-files']});try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],out=path.resolve(__dirname,'../board-wire-output');fs.mkdirSync(out,{recursive:true});page.on('pageerror',e=>{if(/board[^/]*\.js/.test(e.stack||''))errors.push(e.message);});
@@ -11,11 +11,11 @@ const path=require('node:path'),fs=require('node:fs'),assert=require('node:asser
   const get=(data,k)=>new Map(data.timing.cells).get(k);
 
   for(const view of ['side','top']){
-    await page.locator('#menuBoard').click();await page.locator(view==='side'?'#boardViewSide':'#boardViewTop').click();assert.equal(await page.locator('#boardPause').getAttribute('aria-pressed'),'true');assert(await page.locator('#boardTimingBar').isHidden());assert(await page.locator('#boardTimingPanel').isHidden());assert.equal((await save()).timing.time,0);
+    await openBoardMode(page);await page.locator(view==='side'?'#boardViewSide':'#boardViewTop').click();assert.equal(await page.locator('#boardPause').getAttribute('aria-pressed'),'true');assert(await page.locator('#boardTimingBar').isHidden());assert(await page.locator('#boardTimingPanel').isHidden());assert.equal((await save()).timing.time,0);
     await load(view,[]);await choose('observer');for(const [i,d]of ['east','west','north','south','up','down'].entries()){await page.getByRole('button',{name:'facing='+d,exact:true}).click();await click(i,0);assert.equal(get(await save(),view==='top'?`${i},0,0`:`${i},0,0`).states.facing,d);}
     await page.locator('#boardTimingToggle').click();await page.locator('#boardEventStep').click();assert.notEqual((await save()).timing.phase,'AT');await page.locator('#boardTimingToggle').click();assert.equal((await save()).timing.phase,'AT');await click(0,1);assert(get(await save(),view==='top'?'0,0,1':'0,-1,0'));await page.locator('#boardClose').click();
   }
-  await page.locator('#menuBoard').click();await page.locator('#boardViewTop').click();await load('top',[]);await choose('redstone_wire');assert.equal(await page.locator('#boardState fieldset').count(),0);await click(0,0);let data=await save();assert(['north','south','east','west'].every(d=>get(data,'0,0,0').states[d]==='side'));assert.equal(data.timing.time,0);
+  await openBoardMode(page);await page.locator('#boardViewTop').click();await load('top',[]);await choose('redstone_wire');assert.equal(await page.locator('#boardState fieldset').count(),0);await click(0,0);let data=await save();assert(['north','south','east','west'].every(d=>get(data,'0,0,0').states[d]==='side'));assert.equal(data.timing.time,0);
   await click(0,0,{button:'right'});data=await save();assert(['north','south','east','west'].every(d=>get(data,'0,0,0').states[d]==='none'));await click(0,0,{button:'right'});data=await save();assert(['north','south','east','west'].every(d=>get(data,'0,0,0').states[d]==='side'));
   for(let x=1;x<6;x++)await click(x,0);await choose('redstone_lamp');await click(6,0);await choose('redstone_block');await click(-1,0);data=await save();for(let x=0;x<6;x++)assert.equal(get(data,`${x},0,0`).states.power,String(15-x));assert.equal(get(data,'6,0,0').states.lit,'true');assert.equal(data.timing.time,0,'immediate NC power does not advance scheduled ticks');await page.screenshot({path:path.join(out,'top-wire.png')});
   await page.locator('#boardEraser').click();await click(-1,0);data=await save();for(let x=0;x<6;x++)assert.equal(get(data,`${x},0,0`).states.power,'0');assert.equal(get(data,'6,0,0').states.lit,'true');await page.locator('#boardTimingToggle').click();for(let i=0;i<4;i++)await page.locator('#boardTickStep').click();assert.equal(get(await save(),'6,0,0').states.lit,'false');

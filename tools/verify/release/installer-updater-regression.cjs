@@ -187,6 +187,7 @@ async function run() {
     fs.mkdirSync(path.join(miniStage, 'webapp/renderer'), { recursive: true });
     fs.mkdirSync(path.join(miniStage, 'webapp/node_modules/electron/dist'), { recursive: true });
     fs.mkdirSync(path.join(miniStage, 'assets/vanilla'), { recursive: true });
+    fs.copyFileSync(path.join(repo, 'webapp/projection-file.ico'), path.join(miniStage, 'webapp/projection-file.ico'));
     fs.writeFileSync(path.join(miniStage, 'bin/old-engine.marker'), '1.3.0');
     fs.writeFileSync(path.join(miniStage, 'assets/vanilla/keep.txt'), 'vanilla-untouched');
     fs.writeFileSync(path.join(miniStage, 'webapp/package.json'), JSON.stringify({
@@ -236,6 +237,10 @@ async function run() {
     assert.equal(extReg1?.[''], 'LiteKinda.ProjectionPreview');
     const progCmd1 = inspectReg(`${testRegRoot}\\Classes\\LiteKinda.ProjectionPreview\\shell\\open\\command`, ['']);
     assert(progCmd1?.['']?.includes(installedHome));
+    const documentIcon1 = inspectReg(testRegRoot + '\\Classes\\LiteKinda.ProjectionPreview\\DefaultIcon', ['']);
+    assert.equal(documentIcon1?.[''], '"' + path.join(installedHome, 'webapp', 'projection-file.ico') + '",0');
+    const applicationIcon1 = inspectReg(testRegRoot + '\\Classes\\Applications\\投影渲染.exe\\DefaultIcon', ['']);
+    assert.equal(applicationIcon1?.[''], '"' + path.join(installedHome, '投影渲染.exe') + '",0');
     const appCmd1 = inspectReg(`${testRegRoot}\\Classes\\Applications\\投影渲染.exe\\shell\\open\\command`, ['']);
     assert(appCmd1?.['']?.includes(installedHome));
     const regApp1 = inspectReg(`${testRegRoot}\\RegisteredApplications`, ['LiteKindaProjectionPreview']);

@@ -5,9 +5,9 @@
   max-height: 75%;
   min-height: 0;
   box-sizing: border-box;
-  background: var(--bg-card);
-  border-top: 1px solid var(--line-card);
-  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.28);
+  background: var(--color-parchment);
+  border-top: 1px solid var(--color-warm-mist);
+  box-shadow: 0 -2px 10px rgba(39, 37, 30, 0.06);
   overflow-y: auto;
   z-index: 20;
 }
@@ -34,25 +34,25 @@
 .projection-tools .board-tools-top strong {
   margin-right: 0;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--text-main);
+  font-weight: 500;
+  color: var(--color-ink);
 }
 
 .projection-tools #projectionSelected {
   margin-right: auto;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   padding: 2px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-full);
   background: var(--accent-dim);
-  color: var(--accent-highlight);
+  color: var(--color-deep-teal);
   border: 1px solid var(--accent-border);
 }
 
 .projection-tools .board-tools-top button {
-  padding: 5px 10px;
+  padding: 5px 11px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   border-radius: var(--radius-sm);
 }
 
@@ -62,18 +62,21 @@
   max-width: 240px;
   padding: 5px 10px;
   font-size: 12px;
+  border-radius: var(--radius-lg);
 }
 
 #projectionExport {
-  background: rgba(65, 127, 237, 0.16);
-  border-color: rgba(105, 162, 255, 0.36);
-  color: #a8cdff;
+  background: var(--color-ink);
+  border-color: var(--color-ink);
+  border-radius: var(--radius-md);
+  color: var(--color-parchment);
+  font-weight: 500;
 }
 
 #projectionExport:hover:not(:disabled) {
-  background: rgba(65, 127, 237, 0.28);
-  border-color: var(--accent-border);
-  color: #ffffff;
+  background: var(--btn-primary-hover);
+  border-color: var(--btn-primary-hover);
+  color: var(--color-parchment);
 }
 
 #projectionDebug {
@@ -89,10 +92,10 @@
 }
 
 .projection-help {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-muted);
+  line-height: 1.48;
+  color: var(--color-ash);
 }
 
 .projection-inventory-layout {
@@ -155,7 +158,7 @@ body.projection-editing .projection-atlas-icon:not(.is-empty) {
   overflow-y: auto;
   margin-top: 6px;
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--color-ash);
 }
 
 body.projection-editing .viewport {
@@ -168,11 +171,14 @@ body.projection-editing.mouse-look .viewport {
 
 /* ------------------------------------------------ 36-Slot Backpack */
 .projection-backpack {
-  flex: 0 0 316px;
+  flex: 0 0 320px;
   align-self: flex-start;
-  padding: 0 0 0 12px;
-  color: var(--text-main);
-  border-left: 1px solid var(--line-subtle);
+  padding: 10px 12px;
+  background: var(--color-soft-paper);
+  border: 1px solid var(--color-warm-mist-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-subtle);
+  color: var(--color-ink);
   box-sizing: border-box;
 }
 
@@ -186,14 +192,15 @@ body.projection-editing.mouse-look .viewport {
 
 .projection-backpack-title strong {
   margin-right: auto;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-ink);
 }
 
 .projection-backpack-title span {
   font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
+  font-weight: 500;
+  color: var(--color-ash);
   font-variant-numeric: tabular-nums;
 }
 
@@ -205,8 +212,8 @@ body.projection-editing.mouse-look .viewport {
 }
 
 .projection-hotbar {
-  margin-bottom: 5px;
-  padding-bottom: 5px;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
   border-bottom: 1px solid var(--line-subtle);
 }
 
@@ -219,34 +226,29 @@ body.projection-editing.mouse-look .viewport {
   height: 32px;
   min-width: 0;
   padding: 0;
-  border: 1px solid var(--line-subtle);
+  border: 1px solid var(--color-warm-mist-soft);
   border-radius: var(--radius-sm);
-  background: var(--bg-input);
+  background: var(--color-parchment);
   overflow: hidden;
   transition: border-color 0.1s ease, background-color 0.1s ease;
 }
 
 .projection-tools .projection-slot:hover {
-  background: var(--bg-btn);
-  border-color: var(--line-hover);
+  background: var(--color-parchment-deep);
+  border-color: var(--color-warm-mist);
   z-index: 2;
-  transform: none;
-}
-
-.projection-tools .projection-slot:active {
-  transform: none;
 }
 
 .projection-tools .projection-slot[aria-pressed="true"],
 .projection-tools .projection-slot.is-drop-target {
   background: var(--accent-dim);
-  border-color: var(--accent-border);
-  color: var(--accent-highlight);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  border-color: var(--color-deep-teal);
+  color: var(--color-deep-teal);
+  box-shadow: inset 0 0 0 1px var(--color-deep-teal);
 }
 
 .projection-tools .projection-slot.is-drop-target {
-  box-shadow: 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 2px var(--color-deep-teal);
 }
 
 .projection-tools [draggable="true"] {
@@ -280,25 +282,25 @@ body.projection-editing.mouse-look .viewport {
   overflow: hidden;
   white-space: nowrap;
   font-size: 9px;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
   line-height: 10px;
-  color: var(--text-dim);
+  color: var(--color-ash);
   pointer-events: none;
 }
 
 .projection-slot[aria-pressed="true"] .projection-slot-key {
-  color: #ffffff;
+  color: var(--color-deep-teal);
 }
 
 .projection-inventory-hint {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 11px;
-  color: var(--text-muted);
+  color: var(--color-ash);
   text-align: center;
 }
 
-/* ------------------------------------------------ In-Game Fly Hotbar (keep transparent & rounded >0 for fly-hotbar-ui check) */
+/* ------------------------------------------------ In-Game Fly Hotbar (translucent & rounded for fly-hotbar-ui check) */
 .projection-fly-hotbar {
   position: absolute;
   z-index: 10;
@@ -310,9 +312,11 @@ body.projection-editing.mouse-look .viewport {
   gap: 8px;
   width: min(520px, calc(100% - 24px));
   padding: 6px 8px;
-  border-radius: 6px;
-  background: rgba(28, 32, 39, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(250, 248, 245, 0.88);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(39, 37, 30, 0.16);
+  box-shadow: 0 6px 20px rgba(39, 37, 30, 0.14);
   pointer-events: auto;
   animation: hotbarIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -346,23 +350,22 @@ body.projection-editing.mouse-look .viewport {
   width: 100%;
   margin: 0;
   padding: 4px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-secondary);
+  border: 1px solid rgba(39, 37, 30, 0.12);
+  border-radius: 8px;
+  background: rgba(39, 37, 30, 0.055);
+  color: var(--color-ink);
   transition: border-color 0.1s ease, background-color 0.1s ease;
 }
 
 .projection-fly-hotbar .projection-fly-slot[aria-pressed="true"] {
-  border-color: var(--accent-border);
-  background: rgba(57, 127, 237, 0.36);
-  box-shadow: inset 0 0 0 1px var(--accent-border);
+  border-color: var(--color-deep-teal);
+  background: rgba(1, 106, 113, 0.22);
+  box-shadow: inset 0 0 0 1px var(--color-deep-teal);
 }
 
 .projection-fly-hotbar .projection-fly-slot:hover {
-  border-color: rgba(255, 255, 255, 0.45);
-  background: rgba(255, 255, 255, 0.12);
-  transform: none;
+  border-color: rgba(39, 37, 30, 0.32);
+  background: rgba(39, 37, 30, 0.10);
 }
 
 .projection-fly-hotbar .projection-fly-debug {
@@ -389,16 +392,16 @@ body.projection-editing.mouse-look .viewport {
   overflow: hidden;
   white-space: nowrap;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 500;
   font-family: var(--font-mono);
   line-height: 12px;
-  color: var(--text-secondary);
+  color: var(--color-graphite);
   pointer-events: none;
-  text-shadow: 0 1px 2px #000000;
+  text-shadow: 0 1px 1px rgba(250, 248, 245, 0.9);
 }
 
 .projection-fly-slot[aria-pressed="true"] .projection-fly-key {
-  color: #ffffff;
+  color: var(--color-deep-teal);
 }
 
 .projection-fly-item-name {
@@ -407,13 +410,15 @@ body.projection-editing.mouse-look .viewport {
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
-  color: var(--text-main);
+  color: var(--color-ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   padding: 4px 12px;
-  border-radius: var(--radius-sm);
-  background: rgba(28, 32, 39, 0.92);
-  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-full);
+  background: rgba(253, 251, 250, 0.94);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--color-warm-mist);
+  box-shadow: var(--shadow-subtle);
   pointer-events: none;
   white-space: nowrap;
 }
@@ -432,7 +437,7 @@ body.projection-editing.mouse-look .viewport {
   }
   .projection-backpack {
     flex-basis: 286px;
-    padding-left: 8px;
+    padding: 8px 10px;
   }
   .projection-tools .projection-slot {
     height: 28px;

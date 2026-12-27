@@ -2,6 +2,7 @@ const {app,BrowserWindow}=require('electron'),fs=require('node:fs'),path=require
 const root=process.argv[2]||path.resolve(__dirname,'../../..'),mode=process.argv[3]||'on';process.argv=process.argv.slice(0,2);
 const staged=path.resolve(root)!==path.resolve(__dirname,'../../..');
 const out=path.join(__dirname,'../large-nbt-output/ui-'+(staged?'package-':'')+mode),runtime=staged?path.join(root,'tools/verify/large-nbt-ui-'+mode):path.join(out,'runtime');fs.mkdirSync(runtime,{recursive:true});app.setPath('userData',path.join(out,'electron'));
+fs.mkdirSync(path.join(runtime,'settings'),{recursive:true});fs.writeFileSync(path.join(runtime,'settings/ui.json'),JSON.stringify({clearCacheOnExit:mode==='on'}));
 process.env.JAVA_TOOL_OPTIONS=`-Dlitematicrender.cache.directory=${runtime.replaceAll('\\','/')}/cache/scenes -Dlitematicrender.skins.offline=true`;
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');app.commandLine.appendSwitch('disable-renderer-backgrounding');
 BrowserWindow.prototype.show=function(){this.setPosition(-20000,-20000,false);this.showInactive();};
@@ -12,10 +13,10 @@ app.on('will-quit',()=>{
  if(!testFailed&&result){
   try{
    const scenes=fs.existsSync(path.join(runtime,'cache/scenes')),previews=fs.existsSync(path.join(runtime,'cache/previews'));
-   if(scenes!==(mode==='off')||previews!==(mode==='off'))throw Error('cache retention after exit does not match setting');
+   if(scenes!==(mode==='off')||previews!==(mode==='off'))throw Error('cache retention after exit does not match the test disposition');
    if(fs.readFileSync(path.join(runtime,'skins/local/keep'),'utf8')!=='local skin')throw Error('local skin was removed');
    if(!fs.existsSync(path.join(runtime,'settings/ui.json')))throw Error('settings were removed');
-   result.exitVerified=true;result.cacheAfterExit={scenes,previews};fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(result,null,2));console.log('PASS: exit retention and user-data checks');
+   result.exitVerified=true;result.exitCacheChoice=mode==='on'?'clear':'retain';result.cacheAfterExit={scenes,previews};fs.writeFileSync(path.join(out,'result.json'),JSON.stringify(result,null,2));console.log('PASS: exit cache disposition and user-data checks');
   }catch(error){console.error(error);testFailed=true;}
  }
  if(testFailed)app.exit(1);
@@ -25,9 +26,6 @@ app.once('browser-window-created',(_event,win)=>{win.webContents.setBackgroundTh
   result=await win.webContents.executeJavaScript(`(async()=>{
    const wait=ms=>new Promise(r=>setTimeout(r,ms)),check=(v,m)=>{if(!v)throw Error(m+' '+els.log.textContent);};
    await window.__uiReady;if(els.welcome.open)await dismissWelcome(false);await window.engine.loadResources(null);
-   const defaults=await window.appUi.settings();check(defaults.clearCacheOnExit===true&&$('clearCacheOnExit').checked,'exit cleanup default disabled');
-   $('clearCacheOnExit').click();while($('clearCacheOnExit').disabled)await wait(20);check((await window.appUi.settings()).clearCacheOnExit===false,'cleanup opt-out not saved');
-   if(${mode==='on'}){$('clearCacheOnExit').click();while($('clearCacheOnExit').disabled)await wait(20);check((await window.appUi.settings()).clearCacheOnExit===true,'cleanup opt-in not saved');}
    state.largeProjection=true;els.largeProjection.checked=true;state.lodPreview=true;els.lodPreview.checked=true;els.lightingEnabled.checked=true;els.realLighting.checked=true;
    await loadFile(${JSON.stringify(path.join(__dirname,'../feature-output/lod-current/dense.litematic'))});await state.view.stream.settled();drawView();check(state.viewReady&&!state.overview,'initial large scene unavailable');
    let openMillis=null,overviewMillis=null;

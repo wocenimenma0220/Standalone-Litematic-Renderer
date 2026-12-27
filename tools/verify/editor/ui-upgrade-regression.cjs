@@ -1,6 +1,9 @@
 'use strict';
 
+process.env.LITEMATIC_ALLOW_MULTI_INSTANCE = '1';
+
 const { app, BrowserWindow, dialog, shell, nativeImage, clipboard } = require('electron');
+dialog.showMessageBox = async () => ({ response: 0 });
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,12 +12,10 @@ const repo = path.resolve(__dirname, '../../..');
 const root = process.argv[2] || repo;
 process.argv = process.argv.slice(0, 2);
 
-const out = path.join(__dirname, '../ui-upgrade-output', root === repo ? 'source' : 'package');
-try { fs.rmSync(out, { recursive: true, force: true }); } catch { }
+const runId = new Date().toISOString().replace(/[:.]/g, '-');
+const out = path.join(__dirname, '../ui-upgrade-output', (root === repo ? 'source' : 'package') + '-' + process.pid + '-' + runId);
 fs.mkdirSync(out, { recursive: true });
-for (const sub of ['sheet-drop', 'configured-sheet-dir']) {
-  fs.rmSync(path.join(out, sub), { recursive: true, force: true });
-}
+fs.writeFileSync(path.join(out, 'started.json'), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
 
 process.env.JAVA_TOOL_OPTIONS = (process.env.JAVA_TOOL_OPTIONS || '') + ' -Dlitematicrender.skins.offline=true';
 process.env.LITEMATIC_HOT_RELOAD = '1';
@@ -60,11 +61,12 @@ app.once('browser-window-created', (_event, win) => {
   win.webContents.once('did-finish-load', async () => {
     const run = code => win.webContents.executeJavaScript('(async()=>{' + code + '})()');
     try {
-      const schematicFile = process.env.LITEMATIC_TEST_SCHEMATIC || [
-        path.join(repo, 'tools/verify/fly-output/inspection.litematic'),
+      const defaultFixture = [
         path.join(repo, 'tools/verify/verification-output/pipeline-home/pipeline.litematic'),
         path.join(repo, 'docs/examples/功能演示.litematic'),
+        path.join(repo, 'tools/verify/fly-output/inspection.litematic'),
       ].find(p => fs.existsSync(p));
+      const schematicFile = process.env.LITEMATIC_TEST_SCHEMATIC || defaultFixture;
       if (!schematicFile) throw Error('No test schematic fixture found');
 
       // 1. Frameless window + custom window controls + base-select CSS support
@@ -105,27 +107,52 @@ app.once('browser-window-created', (_event, win) => {
       await run(`document.getElementById('winMaximize').click(); await new Promise(r => setTimeout(r, 150));`);
       assert.equal(win.isMaximized(), false, '#winMaximize did not restore window');
 
-      // 2. Workspace bar, status controls and properties at the minimum size
+      // 2. Workspace menus, horizontal toolbar and properties at the minimum size
       win.setSize(980, 660);
       await run(`await new Promise(r => setTimeout(r, 120));`);
       const toolbarLayout = await run(`
-        const ids = ['menuPreview', 'menuEditProjection', 'menuBoard', 'viewPreset', 'btnRotate90', 'btnFlipSlant', 'btnFly', 'btnOpen', 'outputPanelButton', 'btnToggleSidebar'];
-        const rects = ids.map(id => {
+        $('brandMenuButton').click();
+        const modeIds = ['menuPreview', 'menuEditProjection', 'menuBoard'];
+        const ids = ['viewPreset', 'btnRotate90', 'btnFlipSlant', 'btnFly', 'btnRender', 'btnStopRender', 'toggleStats', 'btnToggleConsole', 'btnOpen', 'outputPanelButton', 'btnToggleSidebar'];
+        const measure = id => {
           const el = document.getElementById(id);
           const r = el.getBoundingClientRect();
-          if (!r.width) throw Error('Workspace control hidden: ' + id);
+          if (!r.width || !r.height) throw Error('Workspace control hidden: ' + id);
           return { id, left: r.left, right: r.right, top: r.top, bottom: r.bottom };
-        });
+        };
+        const modeRects = modeIds.map(measure);
+        for (let i = 1; i < modeRects.length; i++) {
+          if (modeRects[i - 1].bottom > modeRects[i].top + 1) {
+            throw Error('Workspace menu overlap: ' + JSON.stringify({ a: modeRects[i - 1], b: modeRects[i] }));
+          }
+        }
+        const rects = ids.map(measure);
+        const menu = $('workspaceModeMenu');
+        const menuRect = menu.getBoundingClientRect();
+        for (const rect of modeRects) {
+          if (rect.left < menuRect.left - 1 || rect.right > menuRect.right + 1 || rect.bottom > menuRect.bottom + 1) {
+            throw Error('Workspace menu item clipped: ' + JSON.stringify(rect));
+          }
+        }
+        $('brandMenuButton').click();
         for (let i = 1; i < rects.length; i++) {
           if (rects[i - 1].right > rects[i].left + 1) {
             throw Error('Toolbar overlap: ' + JSON.stringify({ a: rects[i - 1], b: rects[i] }));
           }
         }
+        const toolbarRect = document.querySelector('.workspace-bar').getBoundingClientRect();
+        for (const rect of rects) {
+          if (rect.left < toolbarRect.left - 1 || rect.right > toolbarRect.right + 1 || rect.top < toolbarRect.top - 1 || rect.bottom > toolbarRect.bottom + 1) {
+            throw Error('Toolbar control outside workspace bar: ' + JSON.stringify(rect));
+          }
+        }
         const tail = rects[rects.length - 1];
         if (tail.right > window.innerWidth + 1) throw Error('Toolbar clipped: ' + tail.right + ' > ' + window.innerWidth);
-        for (const id of ['bgMode', 'btnImportBackground', 'btnStopRender', 'btnToggleConsole', 'btnFullscreen']) {
+        for (const id of ['bgMode', 'btnImportBackground', 'btnFullscreen']) {
           if (!$(id).getBoundingClientRect().width) throw Error('Control hidden: ' + id);
         }
+        if (!$('titlebarAppVersion').textContent.trim()) throw Error('Application version is missing from the upper-right titlebar');
+        if (document.querySelector('.status-bar')) throw Error('Bottom status bar still exists');
         $('outputPanelButton').click();
         if (!els.exportMode.offsetWidth || !els.sheetMode.offsetWidth) throw Error('Export controls hidden');
         els.exportMode.focus();
@@ -135,8 +162,11 @@ app.once('browser-window-created', (_event, win) => {
           throw Error('Blue focus border still present on select: ' + JSON.stringify({ outline: focusedStyle.outline, border: focusedStyle.borderColor, shadow: focusedStyle.boxShadow }));
         }
         els.exportMode.blur();
-        return rects;
+        return { modeRects, rects, viewport: { width: window.innerWidth, height: window.innerHeight } };
       `);
+      const [contentWidth, contentHeight] = win.getContentSize();
+      assert.ok(contentWidth >= 980, 'Minimum window content width is below 980: ' + contentWidth);
+      assert.ok(contentHeight >= 660, 'Minimum window content height is below 660: ' + contentHeight);
 
       // 3. --dev Hot-Reload CSS HMR check (preserves state.viewReady)
       const stylePath = path.join(root, 'webapp/renderer/style.css');
@@ -470,7 +500,9 @@ app.once('browser-window-created', (_event, win) => {
         frameless: true,
         supportsBaseSelect: true,
         noSelectBlueRing: true,
-        toolbarCount: toolbarLayout.length,
+        workspaceMenuCount: toolbarLayout.modeRects.length,
+        toolbarCount: toolbarLayout.rects.length,
+        toolbarViewport: toolbarLayout.viewport,
         hotReload: true,
         gpuExportPngGif: true,
         sheetMode: {

@@ -94,10 +94,15 @@
     const badge = byId('mcLinkSidebarBadge');
     const detail = byId('mcLinkSidebarDetail');
     const topBtn = byId('menuMcLink');
+    const statusBtn = byId('statusMcLink');
+    const instanceName = byId('mcInstanceName');
+    const statusText = byId('statusMcVersion');
+    const instanceDetail = byId('mcInstanceDetail');
     const mc = uiState.mcInfo;
     if (mc) {
       const ver = mc.gameVersion && mc.gameVersion !== '未识别' ? mc.gameVersion : mc.folderName;
       const loaderShort = mc.loader && !mc.loader.includes('未识别') ? mc.loader : '';
+      const folderName = mc.folderName && mc.folderName !== '未识别' ? mc.folderName : 'Minecraft';
       if (badge) {
         badge.textContent = loaderShort ? `${ver} ${loaderShort}` : ver;
         badge.classList.add('is-linked');
@@ -107,6 +112,36 @@
         const schText = mc.hasSchematicsDir ? `，投影 ${mc.schematics.length} 个` : '';
         detail.textContent = `材质包 ${mc.resourcepacks.length} 个（游戏内启用 ${enabledCount} 个）${schText}`;
       }
+      if (instanceName) instanceName.textContent = folderName;
+      if (statusText) {
+        statusText.textContent = `已绑定 ${ver}`;
+      }
+      if (instanceDetail) {
+        const dataVersion = Number(mc.dataVersion) > 0 ? ` · 数据版本 ${mc.dataVersion}` : '';
+        instanceDetail.textContent = `${loaderShort || '原版'}${dataVersion}`;
+      }
+      if (statusBtn) {
+        statusBtn.classList.add('is-linked');
+        statusBtn.title = `已联动 Minecraft ${ver}${loaderShort ? `（${loaderShort}）` : ''}\n${mc.root}\n点击切换或管理游戏实例`;
+        statusBtn.setAttribute('aria-label', `已绑定 Minecraft ${ver}，点击管理游戏实例`);
+      }
+      topBtn?.classList.add('is-linked');
+    } else if (typeof state !== 'undefined' && state.defaultGameVersion) {
+      const ver = state.defaultGameVersion;
+      if (badge) {
+        badge.textContent = ver;
+        badge.classList.add('is-linked');
+      }
+      if (instanceName) instanceName.textContent = 'Minecraft';
+      if (statusText) {
+        statusText.textContent = `已绑定 ${ver}`;
+      }
+      if (instanceDetail) instanceDetail.textContent = '默认游戏版本';
+      if (statusBtn) {
+        statusBtn.classList.add('is-linked');
+        statusBtn.title = `已绑定 Minecraft ${ver} — 点击管理游戏实例`;
+        statusBtn.setAttribute('aria-label', `已绑定 Minecraft ${ver}，点击管理游戏实例`);
+      }
       topBtn?.classList.add('is-linked');
     } else {
       if (badge) {
@@ -115,6 +150,16 @@
       }
       if (detail) {
         detail.textContent = '选择游戏实例以加载模型和贴图。';
+      }
+      if (instanceName) instanceName.textContent = 'Minecraft';
+      if (statusText) {
+        statusText.textContent = '未绑定';
+      }
+      if (instanceDetail) instanceDetail.textContent = '点击选择游戏实例';
+      if (statusBtn) {
+        statusBtn.classList.remove('is-linked');
+        statusBtn.title = '未绑定 Minecraft 游戏实例 — 点击选择';
+        statusBtn.setAttribute('aria-label', '未绑定 Minecraft 游戏实例，点击选择');
       }
       topBtn?.classList.remove('is-linked');
     }
@@ -412,6 +457,7 @@
         directory = result.dir;
       }
       setMcStatus('正在加载游戏实例的模型和贴图…');
+      byId('errorNotice').classList.add('hidden');
       await reloadPackResources(directory);
       const result = await refreshMcInspection();
       if (!result?.linked) return;
@@ -609,6 +655,7 @@
   function wireEvents() {
     byId('menuMcLink')?.addEventListener('click', () => window.McVersionUi.openMcLinkDialog());
     byId('btnSidebarMcLink')?.addEventListener('click', () => window.McVersionUi.openMcLinkDialog());
+    byId('statusMcLink')?.addEventListener('click', () => window.McVersionUi.openMcLinkDialog());
     byId('menuLinkMcDir')?.addEventListener('click', () => {
       openModalClean(byId('mcLinkDialog'));
       changeInstance('choose');
@@ -690,6 +737,7 @@
       return refreshMcInspection();
     },
     openVersionMappingDialog,
+    syncStatusVersion: updateSidebarLinkBadge,
   };
   if (window.__initialUiSettings) {
     window.McVersionUi.initFromSettings(window.__initialUiSettings);

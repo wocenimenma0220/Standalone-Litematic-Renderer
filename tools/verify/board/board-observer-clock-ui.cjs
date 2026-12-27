@@ -1,9 +1,9 @@
 'use strict';
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,openBoardMode}=require('./browser-runtime.cjs');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true,channel:'msedge',args:['--allow-file-access-from-files']});try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],out=path.resolve(__dirname,'../board-observer-output');fs.mkdirSync(out,{recursive:true});page.on('pageerror',e=>{if(/board[^/]*\.js/.test(e.stack||''))errors.push(e.message);});
-  await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));await page.locator('#menuBoard').click();await page.locator('#boardViewSide').click();
+  await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));await openBoardMode(page);await page.locator('#boardViewSide').click();
   const save=async()=>{const pending=page.waitForEvent('download');await page.locator('#boardSave').click();const stream=await(await pending).createReadStream();let text='';for await(const chunk of stream)text+=chunk;return JSON.parse(text);};
   await page.locator('#boardFile').setInputFiles({name:'empty.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:2,view:'side',zoom:80,pan:{x:300,y:330},cells:[]}))});await page.waitForFunction(()=>document.getElementById('boardFile').value==='');
   const choose=async id=>{await page.locator('#boardTabs button').filter({hasText:'全部',exact:true}).click();await page.locator('#boardSearch').fill(id);await page.locator(`#boardPalette [data-block="${id}"]`).click();};

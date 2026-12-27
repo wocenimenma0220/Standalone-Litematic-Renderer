@@ -1,5 +1,5 @@
 'use strict';
-const {chromium}=require('./browser-runtime.cjs'),path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
+const {chromium,openBoardMode}=require('./browser-runtime.cjs'),path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGHT_CHANNEL||'msedge',args:['--allow-file-access-from-files']});
  const out=path.join(__dirname,'../tnt-ui-output');fs.mkdirSync(out,{recursive:true});
@@ -7,7 +7,7 @@ const {chromium}=require('./browser-runtime.cjs'),path=require('node:path'),fs=r
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[];
   page.on('pageerror',e=>{if(/board[^/]*\.js/.test(e.stack||''))errors.push(e.stack);});
   await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));
-  await page.locator('#menuBoard').click();await page.locator('#boardViewSide').click();
+  await openBoardMode(page);await page.locator('#boardViewSide').click();
   const save=async()=>{const download=page.waitForEvent('download');await page.locator('#boardSave').click();let text='';for await(const part of await(await download).createReadStream())text+=part;return JSON.parse(text);};
   const load=async packet=>{await page.locator('#boardFile').setInputFiles({name:'tnt.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(packet))});await page.waitForFunction(()=>document.getElementById('boardFile').value==='');};
   const click=async(x,y,options={})=>{const p=await save(),r=await page.locator('#boardCanvas').boundingBox();await page.mouse.click(r.x+p.pan.x+(x+.5)*p.zoom,r.y+p.pan.y+(y+.5)*p.zoom,options);};

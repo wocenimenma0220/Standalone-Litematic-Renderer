@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('appUi', {
   setGeometryBudget: (megabytes) => ipcRenderer.invoke('ui:geometryBudget', megabytes),
   setPreloadMode: (mode) => ipcRenderer.invoke('ui:preloadMode', mode),
   setSidebarCollapsed: (collapsed) => ipcRenderer.invoke('ui:sidebar', collapsed),
+  setToolRailCollapsed: collapsed => ipcRenderer.invoke('ui:toolRail', collapsed),
+  recordRecentProjection: item => ipcRenderer.invoke('ui:recordRecentProjection', item),
   dismissWelcome: (forever) => ipcRenderer.invoke('ui:dismissWelcome', forever),
   openAuthorLink: () => ipcRenderer.invoke('ui:authorLink'),
   importBackground: () => ipcRenderer.invoke('ui:importBackground'),

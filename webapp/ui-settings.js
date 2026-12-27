@@ -9,6 +9,7 @@ const {cleanShortcutBindings}=require('./renderer/keyboard-shortcuts');
 const {cleanInventory}=require('./renderer/editor-inventory');
 const { normalizeSheetStyle } = require('./sheet-style');
 const BACKGROUND_LIMIT = 10 * 1024 * 1024;
+const RECENT_PROJECTION_LIMIT = 8;
 const SHEET_ASSET_EXTS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const BACKGROUND_MODES = new Set(['studio', 'checker', 'sky', 'white', 'dark', 'image', 'color']);
 const AUTHOR_URL = 'https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&vd_source=d1e157c09b3321a7ecaf103abcde1586';
@@ -20,6 +21,25 @@ function cleanMappingRules(raw) {
     if (/^[a-z0-9_]{1,32}$/i.test(k) && (v === 'remap' || v === 'legacy')) out[k] = v;
   }
   return out;
+}
+
+function cleanRecentProjections(raw) {
+  if (!Array.isArray(raw)) return [];
+  const recent = [];
+  const seenPaths = new Set();
+  for (const item of raw) {
+    if (!item || typeof item.path !== 'string' || !path.isAbsolute(item.path)) continue;
+    const filePath = path.resolve(item.path);
+    const pathKey = process.platform === 'win32' ? filePath.toLowerCase() : filePath;
+    if (seenPaths.has(pathKey)) continue;
+    seenPaths.add(pathKey);
+    const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 240) : path.basename(filePath);
+    const gameVersion = typeof item.gameVersion === 'string' ? item.gameVersion.trim().slice(0, 48) : '';
+    const totalBlocks = Number.isSafeInteger(item.totalBlocks) && item.totalBlocks >= 0 ? item.totalBlocks : null;
+    recent.push({ path: filePath, name, gameVersion: gameVersion || '未绑定', totalBlocks });
+    if (recent.length >= RECENT_PROJECTION_LIMIT) break;
+  }
+  return recent;
 }
 
 class UiSettings {
@@ -41,6 +61,8 @@ class UiSettings {
         keybindings:cleanShortcutBindings(stored.keybindings),
         editorInventory:cleanInventory(stored.editorInventory),
         sidebarCollapsed: stored.sidebarCollapsed === true,
+        toolRailCollapsed: stored.toolRailCollapsed === true,
+        recentProjections: cleanRecentProjections(stored.recentProjections),
         realLighting: stored.realLighting !== false,
         lodPreview: stored.lodPreview !== false,
         largeProjection: stored.largeProjection === true,
@@ -73,15 +95,18 @@ class UiSettings {
   }
   async save(values) {
     const action = this.queue.then(async () => {
-      const updated = { ...await this.read(), ...values };
+      const current = await this.read();
+      const patch = typeof values === 'function' ? values(current) : values;
+      const updated = { ...current, ...patch };
       await fs.mkdir(this.directory, { recursive: true });
       const temporary = this.file + '.tmp';
       await fs.writeFile(temporary, JSON.stringify(updated, null, 2), 'utf8');
       await fs.rename(temporary, this.file);
       this.state = updated;
+      return updated;
     });
     this.queue = action.catch(() => {});
-    await action;
+    return action;
   }
   async settings() {
     const stored = await this.read();
@@ -95,6 +120,8 @@ class UiSettings {
       keybindings:stored.keybindings,
       editorInventory:stored.editorInventory,
       sidebarCollapsed: stored.sidebarCollapsed,
+      toolRailCollapsed: stored.toolRailCollapsed,
+      recentProjections: stored.recentProjections,
       realLighting: stored.realLighting,
       lodPreview: stored.lodPreview,
       largeProjection: stored.largeProjection,
@@ -219,4 +246,4 @@ class UiSettings {
     }
   }
 }
-module.exports = { UiSettings, AUTHOR_URL, BACKGROUND_LIMIT, cleanMappingRules };
+module.exports = { UiSettings, AUTHOR_URL, BACKGROUND_LIMIT, cleanMappingRules, cleanRecentProjections };

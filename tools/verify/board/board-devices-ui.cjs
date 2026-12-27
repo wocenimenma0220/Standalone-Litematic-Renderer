@@ -1,9 +1,9 @@
 'use strict';
-const {chromium}=require('./browser-runtime.cjs');
+const {chromium,openBoardMode}=require('./browser-runtime.cjs');
 const path=require('node:path'),fs=require('node:fs'),assert=require('node:assert/strict');
 (async()=>{const browser=await chromium.launch({headless:true,channel:'msedge',args:['--allow-file-access-from-files']});try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],out=path.resolve(__dirname,'../board-devices-output');fs.mkdirSync(out,{recursive:true});page.on('pageerror',e=>{if(/board[^/]*\.js/.test(e.stack||''))errors.push(e.message);});
- await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));await page.locator('#menuBoard').click();await page.locator('#boardViewTop').click();
+ await page.goto('file:///'+path.resolve(__dirname,'../../../webapp/renderer/index.html').replaceAll('\\','/'));await openBoardMode(page);await page.locator('#boardViewTop').click();
  const save=async()=>{const pending=page.waitForEvent('download');if(await page.locator('#boardContainerDialog').evaluate(d=>d.open))await page.keyboard.press('Control+s');else await page.locator('#boardSave').click();const stream=await(await pending).createReadStream();let text='';for await(const chunk of stream)text+=chunk;return JSON.parse(text);};
  const load=async cells=>{await page.locator('#boardFile').setInputFiles({name:'devices.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({version:2,view:'top',zoom:40,pan:{x:300,y:140},cells}))});await page.waitForFunction(()=>document.getElementById('boardFile').value==='');};
  const click=async(x,y,options={})=>{const p=await save(),r=await page.locator('#boardCanvas').boundingBox();await page.mouse.click(r.x+p.pan.x+(x+.5)*p.zoom,r.y+p.pan.y+(y+.5)*p.zoom,options);};

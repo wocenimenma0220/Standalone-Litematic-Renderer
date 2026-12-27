@@ -14,8 +14,16 @@
 </head>
 <body>
   <div class="titlebar">
-    <img class="brand-icon" src="../icon.png" alt="" />
-    <span class="appname">投影渲染</span>
+    <div class="brand-menu-wrap">
+      <button id="brandMenuButton" class="brand-menu-button" type="button" title="切换工作区" aria-label="切换工作区" aria-haspopup="menu" aria-expanded="false" aria-controls="workspaceModeMenu">
+        <img class="brand-icon" src="../icon.png" alt="" />
+      </button>
+      <div id="workspaceModeMenu" class="dropdown workspace-mode-menu hidden" role="menu" aria-label="工作区">
+        <button id="menuPreview" type="button" role="menuitem" aria-pressed="true"><span class="mode-menu-icon" aria-hidden="true">◫</span>三维预览</button>
+        <button id="menuEditProjection" type="button" role="menuitem" aria-pressed="false"><span class="mode-menu-icon" aria-hidden="true">✎</span>投影编辑</button>
+        <button id="menuBoard" type="button" role="menuitem"><span class="mode-menu-icon" aria-hidden="true">▦</span>二维搭建</button>
+      </div>
+    </div>
     <nav class="menu">
       <button class="menubtn" id="menuFile">文件</button>
       <div class="menu-item-wrap">
@@ -53,17 +61,20 @@
     <span id="documentName"></span>
     <div class="titlebar-spacer"></div>
     <button id="btnCheckUpdate" class="titlebar-update-btn" type="button" title="检查版本更新">检查更新</button>
-    <div class="window-controls" aria-label="窗口控制">
-      <button class="win-btn" id="winMinimize" type="button" title="最小化" aria-label="最小化">
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="2" y="6" width="8" height="2" fill="currentColor" /></svg>
-      </button>
-      <button class="win-btn" id="winMaximize" type="button" title="最大化" aria-label="最大化" data-maximized="false">
-        <svg class="win-icon-max" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2h8v8H2V2zm2 2v4h4V4H4z" fill="currentColor" /></svg>
-        <svg class="win-icon-restore" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2h6v6H8v2H2V4h2V2zm1.5 1.5V4H8v2.5h.5v-3H5.5zm-2 2v3h3v-3h-3z" fill="currentColor" /></svg>
-      </button>
-      <button class="win-btn win-btn-close" id="winClose" type="button" title="关闭" aria-label="关闭">
-        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 3.9 3.9 2.5 6 4.6 8.1 2.5 9.5 3.9 7.4 6 9.5 8.1 8.1 9.5 6 7.4 3.9 9.5 2.5 8.1 4.6 6z" fill="currentColor" /></svg>
-      </button>
+    <div class="window-meta">
+      <div class="window-controls" aria-label="窗口控制">
+        <button class="win-btn" id="winMinimize" type="button" title="最小化" aria-label="最小化">
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><rect x="2" y="6" width="8" height="2" fill="currentColor" /></svg>
+        </button>
+        <button class="win-btn" id="winMaximize" type="button" title="最大化" aria-label="最大化" data-maximized="false">
+          <svg class="win-icon-max" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2 2h8v8H2V2zm2 2v4h4V4H4z" fill="currentColor" /></svg>
+          <svg class="win-icon-restore" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M4 2h6v6H8v2H2V4h2V2zm1.5 1.5V4H8v2.5h.5v-3H5.5zm-2 2v3h3v-3h-3z" fill="currentColor" /></svg>
+        </button>
+        <button class="win-btn win-btn-close" id="winClose" type="button" title="关闭" aria-label="关闭">
+          <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 3.9 3.9 2.5 6 4.6 8.1 2.5 9.5 3.9 7.4 6 9.5 8.1 8.1 9.5 6 7.4 3.9 9.5 2.5 8.1 4.6 6z" fill="currentColor" /></svg>
+        </button>
+      </div>
+      <span id="titlebarAppVersion" class="titlebar-app-version"></span>
     </div>
   </div>
 
@@ -73,10 +84,6 @@
   </div>
 
   <nav class="workspace-bar" aria-label="工作区">
-    <button id="menuPreview" aria-pressed="true">三维预览</button>
-    <button id="menuEditProjection" aria-pressed="false">投影编辑</button>
-    <button id="menuBoard">二维搭建</button>
-    <span class="divider"></span>
     <div class="view-tools">
       <select id="viewPreset" aria-label="视角预设"></select>
       <button id="btnRotate90" title="水平旋转 90°" aria-label="水平旋转 90°"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13a9 9 0 1 1 10 8M3 6v7h7"/></svg></button>
@@ -84,23 +91,58 @@
       <button id="btnFly">漫游</button>
     </div>
     <button id="btnSheetExit">关闭自动出图</button>
+    <div class="workspace-status-inline">
+      <div class="brand"><span class="dot"></span><span id="engineStatus" role="status">正在启动引擎…</span></div>
+      <button id="errorNotice" class="hidden" role="alert"></button>
+      <span id="statusModel"></span>
+    </div>
     <span class="spacer"></span>
+    <div class="workspace-runtime-actions">
+      <button id="btnRender" title="保留当前视角重新渲染" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>重新渲染</button>
+      <button id="btnStopRender" title="停止当前预览" disabled><span aria-hidden="true">■</span> 停止渲染</button>
+      <button id="toggleStats" aria-pressed="false" title="显示渲染统计">GPU</button>
+      <button id="btnToggleConsole" aria-expanded="false" aria-controls="debugConsole">控制台</button>
+    </div>
     <button id="btnOpen" title="打开投影或结构文件"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17V5h7l2 3h8v2 M2 19l3-8h17l-3 8Z"/></svg>打开</button>
     <button id="outputPanelButton" class="primary" data-tool="output"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6"/></svg>导出</button>
     <button id="btnToggleSidebar" aria-controls="sidebar" aria-expanded="true" title="收起属性面板"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3Z M15 4v16"/></svg></button>
   </nav>
   <div class="app">
-    <nav class="tool-rail" aria-label="工具">
-      <button data-tool="view" aria-pressed="true"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8v9l9 5 9-5V8Z M3 8l9 5 9-5 M12 13v9"/></svg>属性</button>
-      <button data-tool="cut"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>剖切</button>
-      <button data-tool="search"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6"/></svg>搜索</button>
-      <button id="btnMaterials" title="查看或导出材料清单" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></svg>材料</button>
-      <span class="divider"></span>
-      <button data-tool="assets"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v12H3Z M3 11h18"/></svg>资源</button>
-      <button data-tool="performance"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a10 10 0 1 1 16 0H4Z M12 14l5-6M6 12H5M12 6V5"/></svg>性能</button>
+    <nav class="tool-rail" id="toolRail" aria-label="工具和历史">
+      <div class="tool-rail-header">
+        <button id="btnToggleToolRail" type="button" aria-controls="toolRail" aria-expanded="true" title="收起侧栏">
+          <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM9 4v16M6.5 9 4 12l2.5 3"/></svg>
+          <span class="tool-rail-collapse-label">收起侧栏</span>
+        </button>
+      </div>
+      <div class="tool-rail-items">
+        <button data-tool="view" aria-pressed="true" title="属性"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8v9l9 5 9-5V8Z M3 8l9 5 9-5 M12 13v9"/></svg><span class="tool-label">属性</span></button>
+        <button data-tool="cut" title="剖切"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l9-5 9 5-9 5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg><span class="tool-label">剖切</span></button>
+        <button data-tool="search" title="搜索"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6"/></svg><span class="tool-label">搜索</span></button>
+        <button id="btnMaterials" title="查看或导出材料清单" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.5M3 12h.5M3 19h.5"/></svg><span class="tool-label">材料</span></button>
+        <span class="divider"></span>
+        <button data-tool="assets" title="资源"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v12H3Z M3 11h18"/></svg><span class="tool-label">资源</span></button>
+        <button data-tool="performance" title="性能"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a10 10 0 1 1 16 0H4Z M12 14l5-6M6 12H5M12 6V5"/></svg><span class="tool-label">性能</span></button>
+      </div>
+      <section class="rail-history" aria-labelledby="railHistoryTitle">
+        <h2 id="railHistoryTitle">历史</h2>
+        <div id="recentHistoryList" class="recent-history-list"></div>
+        <p id="recentHistoryEmpty" class="recent-history-empty">最近打开的投影会显示在这里</p>
+      </section>
       <span class="spacer"></span>
-      <button id="openCommand"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 18h8"/></svg>指令</button>
-      <button id="btnFullscreen"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg><span>全屏</span></button>
+      <div class="rail-bottom-actions">
+        <button id="openCommand" title="指令"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6l6 6-6 6M12 18h8"/></svg><span class="tool-label">指令</span></button>
+        <button id="btnFullscreen" title="全屏"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"/></svg><span class="tool-label">全屏</span></button>
+        <button id="statusMcLink" class="rail-mc-link" type="button" title="点击选择或管理 Minecraft 游戏实例">
+          <img id="mcInstanceIcon" class="mc-grass-icon" src="../grass-block.svg" alt="" aria-hidden="true" />
+          <span id="mcInstanceCopy" class="rail-mc-copy">
+            <strong id="mcInstanceName">Minecraft</strong>
+            <span id="statusMcVersion">未绑定</span>
+            <small id="mcInstanceDetail">点击选择游戏实例</small>
+          </span>
+          <span class="status-mc-dot" aria-hidden="true"></span>
+        </button>
+      </div>
     </nav>
     <div class="sidebar-shell" id="sidebarPanel">
     <aside class="sidebar" id="sidebar" aria-label="属性面板">
@@ -241,7 +283,7 @@
         <section class="group">
           <h2>磁盘场景缓存</h2>
           <div class="field"><label for="sceneCacheLimit">限额 (MB)</label><input id="sceneCacheLimit" type="number" min="0" max="131072" step="256" value="4096" /></div>
-          <label class="check"><input id="clearCacheOnExit" type="checkbox" checked />退出时清理缓存</label>
+          <p class="muted small">退出时选择清除或保留缓存。</p>
           <button id="sceneCacheClear">清理未使用缓存</button><p id="sceneCacheInfo" class="muted small"></p>
         </section>
       </div>
@@ -330,10 +372,9 @@
         </div>
         <img id="crosshair" src="crosshair.png" class="crosshair hidden" alt="" aria-hidden="true" draggable="false" />
         <img id="preview" alt="渲染预览" class="hidden" />
-        <div id="placeholder" class="placeholder">打开或拖入投影文件</div>
         <div id="startActions">
-          <span>.litematic &nbsp; .schem &nbsp; .nbt</span>
-          <button id="startOpen" class="primary">打开文件</button>
+          <div id="placeholder" class="placeholder" role="status">打开或拖入投影文件</div>
+          <button id="startOpen" class="primary" type="button">打开文件</button>
         </div>
         <section id="sheetResultPanel" class="sheet-result-panel hidden" aria-label="双视角展示图导出结果">
           <div class="sheet-result-header">
@@ -389,16 +430,6 @@
       </section>
     </main>
   </div>
-  <footer class="status-bar">
-    <div class="brand"><span class="dot"></span><span id="engineStatus" role="status">正在启动引擎…</span></div>
-    <button id="errorNotice" class="hidden" role="alert"></button>
-    <span class="spacer"></span>
-    <span id="statusModel"></span>
-    <button id="btnRender" title="保留当前视角重新渲染" disabled><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2 7M4 5v6h6"/></svg>重新渲染</button>
-    <button id="btnStopRender" title="停止当前预览" disabled><span aria-hidden="true">■</span> 停止渲染</button>
-    <button id="toggleStats" aria-pressed="false" title="显示渲染统计">GPU</button>
-    <button id="btnToggleConsole" aria-expanded="false" aria-controls="debugConsole">控制台</button>
-  </footer>
   <dialog id="materialDialog" class="material-dialog" aria-labelledby="materialTitle">
     <div class="material-header"><h2 id="materialTitle">投影材料清单</h2><button id="materialClose" aria-label="关闭材料清单">×</button></div>
     <p id="materialSummary" class="muted small"></p>

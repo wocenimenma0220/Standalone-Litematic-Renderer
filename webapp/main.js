@@ -10,7 +10,7 @@ const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { EngineClient } = require('./engine-client');
 const { resolveRuntime } = require('./runtime');
-const { UiSettings, AUTHOR_URL, cleanMappingRules } = require('./ui-settings');
+const { UiSettings, AUTHOR_URL, cleanMappingRules, cleanRecentProjections } = require('./ui-settings');
 const { inspectMcFolder } = require('./mc-linkage');
 const { SceneTransfer, INLINE_LIMIT } = require('./scene-transfer');
 const { clearRenderingCache,clearInterruptedCache } = require('./cache-cleanup');
@@ -176,7 +176,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 660,
     frame: false,
-    backgroundColor: '#18181a',
+    backgroundColor: '#faf8f5',
     show: false,
     title: '投影渲染',
     icon: path.join(__dirname, 'app.ico'),
@@ -571,6 +571,24 @@ ipcMain.handle('ui:settings', async () => ({
   ...(await uiSettings.settings()),
   defaultGameVersion: (await ensureLinkedMcInfo())?.gameVersion || '',
 }));
+ipcMain.handle('ui:recordRecentProjection', async (_event, item) => {
+  if (!item || typeof item.path !== 'string' || !path.isAbsolute(item.path)) throw Error('投影路径无效');
+  const filePath = path.resolve(item.path);
+  if (!schematicFormats.accepts(filePath)) throw Error('历史记录仅支持投影或结构文件');
+  const stat = await fs.promises.stat(filePath).catch(() => null);
+  if (!stat?.isFile()) throw Error('投影文件不存在');
+
+  const entry = {
+    path: filePath,
+    name: typeof item.name === 'string' ? item.name : path.basename(filePath),
+    gameVersion: typeof item.gameVersion === 'string' ? item.gameVersion : '未绑定',
+    totalBlocks: Number.isSafeInteger(item.totalBlocks) && item.totalBlocks >= 0 ? item.totalBlocks : null,
+  };
+  const { recentProjections } = await uiSettings.save(current => ({
+    recentProjections: cleanRecentProjections([entry, ...current.recentProjections]),
+  }));
+  return { recentProjections };
+});
 ipcMain.handle('ui:sheetSettings', async (_event, patch = {}) => {
   const { normalizeSheetStyle } = require('./sheet-style');
   const next = {};
@@ -664,6 +682,10 @@ ipcMain.handle('ui:preloadMode',async(_event,mode)=>{
 });
 ipcMain.handle('ui:sidebar', async (_e, collapsed) => {
   await uiSettings.save({ sidebarCollapsed: collapsed === true });
+  return { collapsed: collapsed === true };
+});
+ipcMain.handle('ui:toolRail', async (_e, collapsed) => {
+  await uiSettings.save({ toolRailCollapsed: collapsed === true });
   return { collapsed: collapsed === true };
 });
 ipcMain.handle('ui:dismissWelcome', async (_e, forever) => {
@@ -1101,6 +1123,28 @@ async function confirmDiscardOnExit(error) {
   }
 }
 
+async function chooseCacheDispositionOnExit() {
+  const options = {
+    type: 'question',
+    buttons: ['保留缓存', '清除缓存', '取消退出'],
+    defaultId: 0,
+    cancelId: 2,
+    message: '退出时如何处理渲染缓存？',
+    detail: '保留缓存可以加快下次打开投影。',
+  };
+  try {
+    const choice = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options);
+    if (choice.response === 1) return 'clear';
+    if (choice.response === 2) return 'cancel';
+    return 'retain';
+  } catch (error) {
+    diagnostic('cache exit choice failed: ' + error.message);
+    return 'retain';
+  }
+}
+
 function requestShutdown(event) {
   if(!gotSingleInstanceLock||shutdownComplete)return;
   event.preventDefault();
@@ -1117,6 +1161,15 @@ function requestShutdown(event) {
         return;
       }
     }
+    // Verification harnesses provide a minimal window stub without webContents.
+    const cacheDisposition = mainWindow?.webContents
+      ? await chooseCacheDispositionOnExit()
+      : ((await uiSettings.read()).clearCacheOnExit ? 'clear' : 'retain');
+    if (cacheDisposition === 'cancel') {
+      pendingPostQuitLaunch = null;
+      shutdownPromise = null;
+      return;
+    }
     try {
       await sceneTransfer.close();
       await selectionTransfer.close();
@@ -1129,7 +1182,12 @@ function requestShutdown(event) {
       await backgroundExports.close();
       if(engine)await engine.stop();
       await uiSettings.queue;
-      if((await uiSettings.read()).clearCacheOnExit){await clearRenderingCache(APP_HOME);diagnostic('render cache cleared on exit');}
+      if (cacheDisposition === 'clear') {
+        await clearRenderingCache(APP_HOME);
+        diagnostic('render cache cleared on exit');
+      } else {
+        diagnostic('render cache retained on exit');
+      }
     }catch(error){diagnostic('exit cleanup failed: '+(error.stack||error.message));}
     finally{
       if (pendingPostQuitLaunch && fs.existsSync(pendingPostQuitLaunch.exe)) {
