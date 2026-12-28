@@ -26,6 +26,7 @@ attribute vec4 aTile2;
 attribute vec4 aTile3;
 
 uniform mat4 uViewProj;
+uniform vec3 uModelOffset;
 uniform float uCompact;
 uniform vec3 uSectionOrigin;
 
@@ -48,6 +49,7 @@ void main() {
     vUv=tile.xy/65535.0;
     vColor=vec3(mod(tile.z,256.0),floor(tile.z/256.0),mod(tile.w,256.0))/255.0;
   }
+  pos+=uModelOffset;
   vWorld=pos;
   gl_Position=uViewProj*vec4(pos,1.0);
 }
@@ -238,7 +240,7 @@ class GpuView {
     } else {
       this.instancing=gl.getExtension('ANGLE_instanced_arrays');
       this.compactGpu=!!this.instancing&&gl.getParameter(gl.MAX_VERTEX_ATTRIBS)>=9;
-      const vertexSource=this.compactGpu?VERTEX_SHADER:'attribute vec3 aPos;attribute vec2 aUv;attribute vec3 aColor;uniform mat4 uViewProj;varying vec2 vUv;varying vec3 vColor;varying vec3 vWorld;void main(){vUv=aUv;vColor=aColor;vWorld=aPos;gl_Position=uViewProj*vec4(aPos,1.0);}';
+      const vertexSource=this.compactGpu?VERTEX_SHADER:'attribute vec3 aPos;attribute vec2 aUv;attribute vec3 aColor;uniform mat4 uViewProj;uniform vec3 uModelOffset;varying vec2 vUv;varying vec3 vColor;varying vec3 vWorld;void main(){vUv=aUv;vColor=aColor;vec3 p=aPos+uModelOffset;vWorld=p;gl_Position=uViewProj*vec4(p,1.0);}';
       const derivatives=gl.getExtension('OES_standard_derivatives');
       const fragmentSource=(derivatives?'#extension GL_OES_standard_derivatives : enable\n':'')+FRAGMENT_SHADER.replace('/*选区表面偏移*/',derivatives?'if(uFocusPass>0.5||uSearchDim>0.5||uEditCount>0.0){vec3 normal=cross(dFdx(vWorld),dFdy(vWorld));focusPosition-=normal/max(length(normal),0.000001)*0.001;}':'');
       this.program = this._program(vertexSource, fragmentSource);
@@ -251,6 +253,7 @@ class GpuView {
       };
       this.uni = {
         viewProj: gl.getUniformLocation(this.program, 'uViewProj'),
+        modelOffset: gl.getUniformLocation(this.program, 'uModelOffset'),
         atlas: gl.getUniformLocation(this.program, 'uAtlas'),
         alphaCutoff: gl.getUniformLocation(this.program, 'uAlphaCutoff'),
         colorOnly: gl.getUniformLocation(this.program, 'uColorOnly'),
@@ -274,6 +277,8 @@ class GpuView {
     this.lastMatrix = null;
     this.lastMode = '';
     this.revision = 0;
+    this.modelOffset = ZERO_VEC;
+    this.placementViews = null;
   }
 
   _program(vs, fs) {
@@ -747,6 +752,7 @@ class GpuView {
   disposeBuffers() {
     this.uploadGeneration=(this.uploadGeneration||0)+1;
     this.disposeSelection();
+    this.clearPlacementViews();
     if(this.stream){this.stream.dispose();this.stream=null;}
     for (const b of this.buffers) this.gl.deleteBuffer(b);
     this.buffers = [];
@@ -761,7 +767,7 @@ class GpuView {
     this.selectionBoundsKey=null;
   }
   destroy(){
-    if(this.destroyed)return;this.clearEditPreview();this.destroyed=true;this.disposeBuffers();
+    if(this.destroyed)return;this.clearEditPreview();this.clearPlacementViews();this.destroyed=true;this.disposeBuffers();
     if(this.texture)this.gl.deleteTexture(this.texture);
     if(this.searchWireBuffer)this.gl.deleteBuffer(this.searchWireBuffer);
     if(this.searchTexture)this.gl.deleteTexture(this.searchTexture);
@@ -847,7 +853,8 @@ class GpuView {
     gl.viewport(0, 0, w, h);
     const bg = cam.background || [0, 0, 0, 0];
     if(!cam.selectionOverlay){gl.clearColor(bg[0], bg[1], bg[2], bg[3]);gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);}
-    if (!this.layers || !this.texture) { if (offscreen) gl.bindFramebuffer(gl.FRAMEBUFFER, null); return; }
+    const hasPlacements = !cam.placementOverlay && Array.isArray(this.placementViews) && this.placementViews.length > 0;
+    if (!hasPlacements && (!this.layers || !this.texture)) { if (offscreen) gl.bindFramebuffer(gl.FRAMEBUFFER, null); return; }
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -937,6 +944,7 @@ class GpuView {
     gl.useProgram(this.program);
     gl.uniform1f(this.uni.colorOnly,0);
     gl.uniformMatrix4fv(this.uni.viewProj, false, viewProj);
+    if (this.uni.modelOffset) gl.uniform3fv(this.uni.modelOffset, this.modelOffset || ZERO_VEC);
     if (!offscreen) {
       this.lastMatrix = viewProj;
       this.lastMode = cam.orbit ? 'orbit' : 'fly';
@@ -974,6 +982,27 @@ class GpuView {
       selected.draw({...cam,selectionOverlay:true,focusPasses:[1],selectionBox:false});passes=[2];
       gl.useProgram(this.program);gl.uniformMatrix4fv(this.uni.viewProj,false,viewProj);gl.uniform1f(this.uni.colorOnly,0);this._compactActive=true;this.resetCompact();
       gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,this.texture);gl.uniform1i(this.uni.atlas,0);
+    }
+    if (hasPlacements) {
+      for (const entry of this.placementViews) {
+        const sub = entry.view;
+        if (!sub || sub.destroyed || !sub.layers || !sub.texture) continue;
+        sub.searchSource = this;
+        sub.editMaskSource = this;
+        sub.setFrameBounds(this.min, this.max);
+        sub.draw({ ...cam, placementOverlay: true, selectionOverlay: true, selectionBox: false, editTarget: null, culling: false, occlusion: false });
+      }
+      gl.useProgram(this.program);
+      gl.uniformMatrix4fv(this.uni.viewProj, false, viewProj);
+      if (this.uni.modelOffset) gl.uniform3fv(this.uni.modelOffset, ZERO_VEC);
+      gl.depthMask(true);
+      gl.colorMask(true, true, true, true);
+      this.drawEditPreview(cam);
+      if (cam.searchBoxes !== false) this.drawSearchBoxes(viewProj);
+      if (cam.editTarget) this.drawFocusBox(cam.editTarget, viewProj, [1, .85, .25, 1]);
+      if (cam.selectionBox !== false) this.drawFocusBox(cam.focus || cam.selectionBox, viewProj);
+      if (offscreen) gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return;
     }
     if(this.stream){this.stream.draw({...cam,focusPasses:passes},frustum);this.drawEditPreview(cam);if(cam.searchBoxes!==false)this.drawSearchBoxes(viewProj);if(cam.editTarget)this.drawFocusBox(cam.editTarget,viewProj,[1,.85,.25,1]);if(cam.selectionBox!==false)this.drawFocusBox(cam.focus||cam.selectionBox,viewProj);if(offscreen&&!cam.selectionOverlay&&!cam.editOverlay)gl.bindFramebuffer(gl.FRAMEBUFFER,null);return;}
     for(const focusPass of passes){
@@ -1060,6 +1089,84 @@ class GpuView {
   clearEditPreview(){
     this.editPreview?.destroy();this.editSelectionPreview?.destroy();this.editPreview=null;this.editSelectionPreview=null;
     if(this.editMaskTexture)this.gl.deleteTexture(this.editMaskTexture);this.editMaskTexture=null;this.editMaskCount=0;this.editMaskCap=0;this.editMaskMaxProbe=0;this.editMaskMin=null;this.editMaskMax=null;this.revision++;
+  }
+  hasPlacementView(id) {
+    return Array.isArray(this.placementViews) && this.placementViews.some(e => e.id === id);
+  }
+  setPlacementView(id, subView, bakedPos, currentPos, size) {
+    if (!Array.isArray(this.placementViews)) this.placementViews = [];
+    const idx = this.placementViews.findIndex(e => e.id === id);
+    if (idx >= 0) {
+      this.placementViews[idx].view?.destroy();
+      this.placementViews.splice(idx, 1);
+    }
+    const bp = [...bakedPos], cp = [...(currentPos || bakedPos)], sz = [...(size || [1, 1, 1])];
+    subView.modelOffset = new Float32Array([cp[0] - bp[0], cp[1] - bp[1], cp[2] - bp[2]]);
+    this.placementViews.push({ id, view: subView, bakedPos: bp, currentPos: cp, size: sz });
+    this.revision++;
+  }
+  updatePlacementOffset(id, nextPos, updateFrameBounds = false) {
+    if (!Array.isArray(this.placementViews)) return false;
+    const entry = this.placementViews.find(e => e.id === id);
+    if (!entry) return false;
+    entry.currentPos = [nextPos[0], nextPos[1], nextPos[2]];
+    entry.view.modelOffset = new Float32Array([
+      nextPos[0] - entry.bakedPos[0],
+      nextPos[1] - entry.bakedPos[1],
+      nextPos[2] - entry.bakedPos[2],
+    ]);
+    if (updateFrameBounds) {
+      this.syncPlacementBounds(false);
+    } else {
+      // 拖动中保持相机中心不跳动，仅在移出深度裁剪半径时平滑扩大安全半径。
+      let maxR = this.radius || 1;
+      const cx = this.center[0], cy = this.center[1], cz = this.center[2];
+      const corners = [
+        [nextPos[0], nextPos[1], nextPos[2]],
+        [nextPos[0] + entry.size[0], nextPos[1] + entry.size[1], nextPos[2] + entry.size[2]],
+      ];
+      for (const c of corners) {
+        const d = Math.hypot(c[0] - cx, c[1] - cy, c[2] - cz);
+        if (d > maxR) maxR = d;
+      }
+      this.radius = maxR;
+    }
+    this.revision++;
+    return true;
+  }
+  removePlacementView(id) {
+    if (!Array.isArray(this.placementViews)) return;
+    const idx = this.placementViews.findIndex(e => e.id === id);
+    if (idx < 0) return;
+    this.placementViews[idx].view?.destroy();
+    this.placementViews.splice(idx, 1);
+    if (!this.placementViews.length) this.placementViews = null;
+    else this.syncPlacementBounds(false);
+    this.revision++;
+  }
+  syncPlacementBounds(preserveCenter = false) {
+    if (!Array.isArray(this.placementViews) || !this.placementViews.length) return;
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (const e of this.placementViews) {
+      for (let a = 0; a < 3; a++) {
+        lo[a] = Math.min(lo[a], e.currentPos[a]);
+        hi[a] = Math.max(hi[a], e.currentPos[a] + e.size[a]);
+      }
+    }
+    if (!Number.isFinite(lo[0])) return;
+    if (!preserveCenter) {
+      this.min = lo;
+      this.max = hi;
+      this.center = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+    }
+    this.radius = Math.max(1, Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2);
+    this.revision++;
+  }
+  clearPlacementViews() {
+    if (!Array.isArray(this.placementViews)) return;
+    for (const e of this.placementViews) e.view?.destroy();
+    this.placementViews = null;
+    this.revision++;
   }
   setEditMask(points){
     const gl=this.gl;if(this.editMaskTexture)gl.deleteTexture(this.editMaskTexture);this.editMaskTexture=null;this.editMaskCount=0;this.editMaskCap=0;this.editMaskMaxProbe=0;this.editMaskMin=null;this.editMaskMax=null;

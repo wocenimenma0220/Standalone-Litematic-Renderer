@@ -9,6 +9,8 @@ import io.github.litematicrender.schematic.LitematicaSchematic;
 import io.github.litematicrender.world.BlockRegistry;
 
 import java.awt.image.BufferedImage;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -25,11 +27,11 @@ public final class SchematicRenderer {
     private static final int STREAM_THRESHOLD_EDGE = 4096;
     private static final long STREAM_THRESHOLD_PIXELS = 16_777_216L;
     private static final int DEFAULT_BAND_PIXELS = 4_194_304;
-    private static final int BAND_CHUNK = 64;
-    private static final int RASTER_WORKERS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors()));
+    private static final int RASTER_WORKERS = Math.max(1, Math.min(16, Runtime.getRuntime().availableProcessors()));
     private static final AtomicInteger WORKER_SEQ = new AtomicInteger();
     private static final ExecutorService RASTER_POOL = RASTER_WORKERS <= 1 ? null : Executors.newFixedThreadPool(
         RASTER_WORKERS, task -> Thread.ofPlatform().name("raster-worker-" + WORKER_SEQ.incrementAndGet()).daemon(true).unstarted(task));
+    private static final ThreadLocal<BandWorkspace> BAND_WORKSPACE=ThreadLocal.withInitial(BandWorkspace::new);
 
     private SchematicRenderer() {}
 
@@ -221,9 +223,9 @@ public final class SchematicRenderer {
         List<SceneMesh.MeshQuad> ghosts = settings.selectionMin != null ? sortedGhosts(mesh, cam) : null;
 
         int stripCount = RASTER_POOL == null || (long) width * height < 65_536L || height < 64
-            ? 1 : Math.min(RASTER_WORKERS, Math.max(1, height / 32));
+            ? 1 : Math.min(RASTER_WORKERS*2, Math.max(1, height / 16));
         if (stripCount <= 1) {
-            Rasterizer raster = new Rasterizer(width, height, cam, atlas);
+            Rasterizer raster = Rasterizer.clearedOnUse(width,height,0,0,width,height,cam,atlas);
             raster.clear(RenderBackground.isTransparent(settings) ? 0 : (settings.backgroundColor | 0xFF000000));
             RenderBackground.fill(raster.color, settings);
             raster.selectionMin = settings.selectionMin; raster.selectionMax = settings.selectionMax;
@@ -247,14 +249,16 @@ public final class SchematicRenderer {
         }
 
         int bandH = (height + stripCount - 1) / stripCount;
-        Rasterizer probe = new Rasterizer(width, height, 0, 0, 1, 1, cam, atlas);
-        BandPass solidPass = buildBandPass(foreground.solid, probe, bandH, stripCount, settings);
-        BandPass cutoutPass = buildBandPass(foreground.cutout, probe, bandH, stripCount, settings);
-        BandPass waterMaskPass = buildBandPass(foreground.waterMask, probe, bandH, stripCount, settings);
-        BandPass translucentPass = buildBandPass(orderedTranslucent, probe, bandH, stripCount, settings);
-        BandPass ghostPass = ghosts != null ? buildBandPass(ghosts, probe, bandH, stripCount, settings) : null;
+        Rasterizer probe = Rasterizer.clearedOnUse(width,height,0,0,1,1,cam,atlas);
+        BandWorkspace passWorkspace=BAND_WORKSPACE.get();passWorkspace.begin();
+        BandPass solidPass = buildBandPass(foreground.solid, probe, bandH, stripCount, settings,passWorkspace,0);
+        BandPass cutoutPass = buildBandPass(foreground.cutout, probe, bandH, stripCount, settings,passWorkspace,1);
+        BandPass waterMaskPass = buildBandPass(foreground.waterMask, probe, bandH, stripCount, settings,passWorkspace,2);
+        BandPass translucentPass = buildBandPass(orderedTranslucent, probe, bandH, stripCount, settings,passWorkspace,3);
+        BandPass ghostPass = ghosts != null ? buildBandPass(ghosts, probe, bandH, stripCount, settings,passWorkspace,4) : null;
 
         int clearArgb = RenderBackground.isTransparent(settings) ? 0 : (settings.backgroundColor | 0xFF000000);
+        BufferedImage preparedBg=RenderBackground.prepareSource(settings);
         int baseSelectionPass = settings.selectionMin == null ? 0 : 1;
         Image output = new Image(width, height);
         List<Future<?>> futures = new ArrayList<>(stripCount);
@@ -266,11 +270,11 @@ public final class SchematicRenderer {
                 if (activeH <= 0) break;
                 futures.add(RASTER_POOL.submit(() -> {
                     checkCancelled(settings);
-                    Rasterizer raster = new Rasterizer(width, height, 0, bandY, width, activeH, cam, atlas);
+                    Rasterizer raster = Rasterizer.sharedTarget(output,bandY,activeH,cam,atlas);
                     raster.selectionMin = settings.selectionMin;
                     raster.selectionMax = settings.selectionMax;
                     raster.clear(clearArgb);
-                    RenderBackground.fillRegion(raster.color, width, height, 0, bandY, activeH, settings, null, null);
+                    fillSharedBackground(output,width,height,bandY,activeH,settings,preparedBg);
 
                     raster.selectionPass = baseSelectionPass;
                     raster.writeColor = true;
@@ -284,7 +288,6 @@ public final class SchematicRenderer {
                         raster.selectionPass = 2;
                         drawBandPass(raster, ghostPass, bandIdx, settings, true);
                     }
-                    System.arraycopy(raster.color.pixels(), 0, output.pixels(), bandY * width, activeH * width);
                 }));
             }
             for (Future<?> f : futures) {
@@ -338,59 +341,102 @@ public final class SchematicRenderer {
         return sortedBlended(foreground, cam);
     }
 
-    private static final class BandPass {
-        final SceneMesh.MeshQuad[] quads;
-        final int[] minBand, maxBand, chunkMin, chunkMax;
-        BandPass(SceneMesh.MeshQuad[] quads, int[] minBand, int[] maxBand, int[] chunkMin, int[] chunkMax) {
-            this.quads = quads; this.minBand = minBand; this.maxBand = maxBand;
-            this.chunkMin = chunkMin; this.chunkMax = chunkMax;
+    private static final class ChunkPass {
+        SceneMesh.MeshQuad[] quads=new SceneMesh.MeshQuad[0];double[] projection=new double[0];int[] bounds=new int[0];
+        int[] minBand=new int[0],maxBand=new int[0],bandCounts=new int[0],bandOffsets=new int[0],bandIndices=new int[0],cursor=new int[0];
+        int count,previousCount;
+        void ensure(int faces,int bands) {
+            if(quads.length<faces){int capacity=Math.max(faces,Math.max(256,quads.length*2));quads=Arrays.copyOf(quads,capacity);projection=Arrays.copyOf(projection,Math.multiplyExact(capacity,12));bounds=Arrays.copyOf(bounds,Math.multiplyExact(capacity,4));minBand=Arrays.copyOf(minBand,capacity);maxBand=Arrays.copyOf(maxBand,capacity);}
+            if(bandCounts.length<bands){bandCounts=new int[bands];bandOffsets=new int[bands+1];}
+            else {Arrays.fill(bandCounts,0,bands,0);}
+            if(cursor.length<bands)cursor=new int[bands];
+            previousCount=count;count=0;
         }
+    }
+    private static final class BandPass {
+        ChunkPass[] chunks=new ChunkPass[0];int chunkCount;
+        void ensureChunks(int count) {
+            if(chunks.length<count)chunks=Arrays.copyOf(chunks,count);
+            for(int i=0;i<count;i++)if(chunks[i]==null)chunks[i]=new ChunkPass();
+            chunkCount=count;
+        }
+    }
+    private static final class BandWorkspace {
+        final BandPass[] passes={new BandPass(),new BandPass(),new BandPass(),new BandPass(),new BandPass()};
+        void begin(){}
     }
 
     private static BandPass buildBandPass(List<SceneMesh.MeshQuad> source, Rasterizer probe,
-                                          int bandH, int bandCount, RenderSettings settings) {
-        if (source.isEmpty()) return new BandPass(new SceneMesh.MeshQuad[0], new int[0], new int[0], new int[0], new int[0]);
-        SceneMesh.MeshQuad[] qBuf = new SceneMesh.MeshQuad[Math.min(source.size(), 256)];
-        int[] minBuf = new int[qBuf.length], maxBuf = new int[qBuf.length];
-        int count = 0, seen = 0;
-        int[] range = new int[2];
-        for (SceneMesh.MeshQuad q : source) {
-            if ((++seen & 4095) == 0) checkCancelled(settings);
-            if (!probe.projectBandRange(q, bandH, bandCount, range)) continue;
-            if (count == qBuf.length) {
-                int next = Math.max(qBuf.length * 2, count + 256);
-                qBuf = Arrays.copyOf(qBuf, next);
-                minBuf = Arrays.copyOf(minBuf, next);
-                maxBuf = Arrays.copyOf(maxBuf, next);
-            }
-            qBuf[count] = q; minBuf[count] = range[0]; maxBuf[count] = range[1];
-            count++;
+                                          int bandH, int bandCount, RenderSettings settings,BandWorkspace workspace,int passSlot) {
+        int size=source.size(),workerCount=RASTER_POOL!=null&&size>=8192?Math.min(RASTER_WORKERS,(size+8191)/8192):1;
+        BandPass pass=workspace.passes[passSlot];pass.ensureChunks(workerCount);
+        int chunkSize=(size+workerCount-1)/workerCount,faceMask=probe.camera.visibleFaceMask();
+        ArrayList<Future<?>> futures=new ArrayList<>(workerCount);
+        for(int workerIndex=0;workerIndex<workerCount;workerIndex++) {
+            int index=workerIndex,begin=index*chunkSize,end=Math.min(size,begin+chunkSize),faces=Math.max(0,end-begin);
+            ChunkPass chunk=pass.chunks[index];chunk.ensure(faces,bandCount);
+            Runnable build=()->{
+                Rasterizer raster=Rasterizer.clearedOnUse(probe.fullWidth,probe.fullHeight,0,0,1,1,probe.camera,probe.atlas());
+                int[] range=new int[2];double[] projected=new double[12];int[] bounds=new int[4];int count=0;
+                for(int i=begin;i<end;i++) {
+                    if((i&4095)==0)checkCancelled(settings);
+                    SceneMesh.MeshQuad q=source.get(i);
+                    if(raster.projectBandRangePrimitive(q,bandH,bandCount,range,projected,0,bounds,0,faceMask)==0)continue;
+                    chunk.quads[count]=q;System.arraycopy(projected,0,chunk.projection,count*12,12);System.arraycopy(bounds,0,chunk.bounds,count*4,4);
+                    chunk.minBand[count]=range[0];chunk.maxBand[count]=range[1];
+                    for(int band=range[0];band<=range[1];band++)chunk.bandCounts[band]++;
+                    if(q.image==null&&q.spriteId!=null)q.atlasEntry(raster.atlas());count++;
+                }
+                chunk.count=count;
+                int total=0;chunk.bandOffsets[0]=0;
+                for(int band=0;band<bandCount;band++){total+=chunk.bandCounts[band];chunk.bandOffsets[band+1]=total;}
+                if(chunk.bandIndices.length<total)chunk.bandIndices=Arrays.copyOf(chunk.bandIndices,Math.max(total,Math.max(256,chunk.bandIndices.length*2)));
+                System.arraycopy(chunk.bandOffsets,0,chunk.cursor,0,bandCount);
+                for(int i=0;i<count;i++)for(int band=chunk.minBand[i];band<=chunk.maxBand[i];band++)chunk.bandIndices[chunk.cursor[band]++]=i;
+                if(count<chunk.previousCount)Arrays.fill(chunk.quads,count,Math.min(chunk.quads.length,chunk.previousCount),null);
+                chunk.previousCount=count;
+            };
+            if(workerCount==1)build.run();else futures.add(RASTER_POOL.submit(build));
         }
-        SceneMesh.MeshQuad[] quads = Arrays.copyOf(qBuf, count);
-        int[] minB = Arrays.copyOf(minBuf, count), maxB = Arrays.copyOf(maxBuf, count);
-        int chunks = (count + BAND_CHUNK - 1) / BAND_CHUNK;
-        int[] cMin = new int[chunks], cMax = new int[chunks];
-        for (int c = 0; c < chunks; c++) {
-            int s = c * BAND_CHUNK, e = Math.min(count, s + BAND_CHUNK);
-            int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-            for (int i = s; i < e; i++) { lo = Math.min(lo, minB[i]); hi = Math.max(hi, maxB[i]); }
-            cMin[c] = lo; cMax[c] = hi;
+        boolean complete=false;
+        try {
+            for(Future<?> future:futures)try{future.get();}
+                catch(InterruptedException error){Thread.currentThread().interrupt();throw new java.util.concurrent.CancellationException("渲染已取消");}
+                catch(java.util.concurrent.ExecutionException error){Throwable cause=error.getCause();if(cause instanceof RuntimeException runtime)throw runtime;if(cause instanceof Error fatal)throw fatal;throw new RuntimeException(cause);}
+            complete=true;
+        } finally {
+            if(!complete)for(Future<?> future:futures)future.cancel(true);
         }
-        return new BandPass(quads, minB, maxB, cMin, cMax);
+        return pass;
+    }
+
+    private static void fillSharedBackground(Image target,int width,int height,int bandY,int activeHeight,
+                                             RenderSettings settings,BufferedImage preparedSource) {
+        if(RenderBackground.isTransparent(settings)||activeHeight<=0||!"image".equals(settings.backgroundMode)||settings.backgroundImage==null)return;
+        var source=settings.backgroundImage;var srcBuf=preparedSource!=null?preparedSource:source.toBuffered();
+        double scale=Math.max((double)width/source.width,(double)height/source.height);
+        int bgWidth=(int)Math.ceil(source.width*scale),bgHeight=(int)Math.ceil(source.height*scale);
+        BufferedImage[] scratch=RenderBackground.threadScratch();
+        BufferedImage background=scratch[0]!=null&&scratch[0].getWidth()==width&&scratch[0].getHeight()>=activeHeight
+            ?scratch[0]:new BufferedImage(width,activeHeight,BufferedImage.TYPE_INT_ARGB);
+        scratch[0]=background;Graphics2D graphics=background.createGraphics();
+        try {
+            graphics.setColor(new java.awt.Color(0x22262E));graphics.fillRect(0,0,width,activeHeight);
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            graphics.drawImage(srcBuf,(width-bgWidth)/2,(height-bgHeight)/2-bandY,bgWidth,bgHeight,null);
+        } finally {graphics.dispose();}
+        background.getRGB(0,0,width,activeHeight,target.pixels(),bandY*width,width);
     }
 
     private static void drawBandPass(Rasterizer raster, BandPass pass, int bandIdx,
                                      RenderSettings settings, boolean translucent) {
-        int total = pass.quads.length;
-        if (total == 0) return;
-        int n = 0;
-        for (int c = 0; c < pass.chunkMin.length; c++) {
-            if (pass.chunkMax[c] < bandIdx || pass.chunkMin[c] > bandIdx) continue;
-            int s = c * BAND_CHUNK, e = Math.min(total, s + BAND_CHUNK);
-            for (int i = s; i < e; i++) {
-                if (pass.maxBand[i] < bandIdx || pass.minBand[i] > bandIdx) continue;
-                if ((++n & 1023) == 0) checkCancelled(settings);
-                draw(raster, pass.quads[i], settings, translucent);
+        int visited=0;
+        for(int worker=0;worker<pass.chunkCount;worker++) {
+            ChunkPass chunk=pass.chunks[worker];int start=chunk.bandOffsets[bandIdx],end=chunk.bandOffsets[bandIdx+1];
+            for(int at=start;at<end;at++) {
+                if(((visited++)&1023)==0)checkCancelled(settings);
+                int i=chunk.bandIndices[at];var q=chunk.quads[i];
+                draw(raster,q,settings,translucent,chunk.projection,i*12,chunk.bounds,i*4,q.atlasEntry(raster.atlas()));
             }
         }
     }
@@ -405,13 +451,14 @@ public final class SchematicRenderer {
         int bandCount = (height + bandH - 1) / bandH;
 
         SceneMesh foreground = settings.selectionMesh != null ? settings.selectionMesh : mesh;
-        Rasterizer probe = new Rasterizer(width, height, 0, 0, 1, 1, cam, atlas);
-        BandPass solidPass = buildBandPass(foreground.solid, probe, bandH, bandCount, settings);
-        BandPass cutoutPass = buildBandPass(foreground.cutout, probe, bandH, bandCount, settings);
-        BandPass waterMaskPass = buildBandPass(foreground.waterMask, probe, bandH, bandCount, settings);
-        BandPass translucentPass = buildBandPass(orderedTranslucentQuads(foreground, cam), probe, bandH, bandCount, settings);
+        Rasterizer probe = Rasterizer.clearedOnUse(width,height,0,0,1,1,cam,atlas);
+        BandWorkspace passWorkspace=BAND_WORKSPACE.get();passWorkspace.begin();
+        BandPass solidPass = buildBandPass(foreground.solid, probe, bandH, bandCount, settings,passWorkspace,0);
+        BandPass cutoutPass = buildBandPass(foreground.cutout, probe, bandH, bandCount, settings,passWorkspace,1);
+        BandPass waterMaskPass = buildBandPass(foreground.waterMask, probe, bandH, bandCount, settings,passWorkspace,2);
+        BandPass translucentPass = buildBandPass(orderedTranslucentQuads(foreground, cam), probe, bandH, bandCount, settings,passWorkspace,3);
         BandPass ghostPass = settings.selectionMin != null
-            ? buildBandPass(sortedGhosts(mesh, cam), probe, bandH, bandCount, settings)
+            ? buildBandPass(sortedGhosts(mesh, cam), probe, bandH, bandCount, settings,passWorkspace,4)
             : null;
 
         int baseSelectionPass = settings.selectionMin == null ? 0 : 1;
@@ -421,7 +468,7 @@ public final class SchematicRenderer {
         try (StreamingPngWriter png = new StreamingPngWriter(outPng, width, height)) {
             if (progress != null) progress.update("rendering", 0, bandCount);
             if (RASTER_POOL == null || bandCount <= 1) {
-                Rasterizer raster = new Rasterizer(width, height, 0, 0, width, bandH, cam, atlas);
+                Rasterizer raster = Rasterizer.clearedOnUse(width,height,0,0,width,bandH,cam,atlas);
                 raster.selectionMin = settings.selectionMin;
                 raster.selectionMax = settings.selectionMax;
                 BufferedImage preparedBg = RenderBackground.prepareSource(settings);
@@ -458,6 +505,7 @@ public final class SchematicRenderer {
                 int inFlightLimit = Math.min(bandCount, Math.min(RASTER_WORKERS, 4));
                 var pending = new java.util.ArrayDeque<Future<int[]>>(inFlightLimit);
                 ThreadLocal<BufferedImage> localBg = ThreadLocal.withInitial(() -> RenderBackground.prepareSource(settings));
+                ThreadLocal<BufferedImage[]> localScratch=ThreadLocal.withInitial(RenderBackground::threadScratch);
                 int nextSubmit = 0;
                 try {
                     for (int b = 0; b < bandCount; b++) {
@@ -467,11 +515,11 @@ public final class SchematicRenderer {
                             final int submitH = Math.min(bandH, height - submitY);
                             pending.addLast(RASTER_POOL.submit(() -> {
                                 checkCancelled(settings);
-                                Rasterizer bandRaster = new Rasterizer(width, height, 0, submitY, width, submitH, cam, atlas);
+                                Rasterizer bandRaster = Rasterizer.clearedOnUse(width,height,0,submitY,width,submitH,cam,atlas);
                                 bandRaster.selectionMin = settings.selectionMin;
                                 bandRaster.selectionMax = settings.selectionMax;
                                 bandRaster.clear(clearArgb);
-                                RenderBackground.fillRegion(bandRaster.color, width, height, 0, submitY, submitH, settings, localBg.get(), null);
+                                RenderBackground.fillRegion(bandRaster.color,width,height,0,submitY,submitH,settings,localBg.get(),localScratch.get());
                                 bandRaster.selectionPass = baseSelectionPass;
                                 bandRaster.writeColor = true;
                                 drawBandPass(bandRaster, solidPass, submitIdx, settings, false);
@@ -529,12 +577,19 @@ public final class SchematicRenderer {
     }
 
     private static void draw(Rasterizer r, SceneMesh.MeshQuad q, RenderSettings s, boolean translucent) {
+        r.prepareQuad(q);
         int[] colors=q.vertexColors;
-        if(colors!=null&&s.ambientShadeScale!=1){colors=colors.clone();for(int i=0;i<4;i++){int value=0;for(int shift=0;shift<=16;shift+=8)value|=Math.round(Math.max(0,Math.min(255,((colors[i]>>shift)&255)*s.ambientShadeScale)))<<shift;colors[i]=value;}}
         r.drawQuad(q.x0, q.y0, q.z0, q.x1, q.y1, q.z1, q.x2, q.y2, q.z2, q.x3, q.y3, q.z3,
-            q.u0, q.v0, q.u1, q.v1, q.u2, q.v2, q.u3, q.v3,
-            q.spriteId, q.rgb, q.image, q.tintR, q.tintG, q.tintB,
-            q.shade * s.ambientShadeScale, q.ao, translucent, q.doubleSided, colors);
+            q.u0,q.v0,q.u1,q.v1,q.u2,q.v2,q.u3,q.v3,q.spriteId,q.rgb,q.image,q.tintR,q.tintG,q.tintB,
+            q.shade*s.ambientShadeScale,q.ao,translucent,q.doubleSided,colors,s.ambientShadeScale);
+    }
+
+    private static void draw(Rasterizer r,SceneMesh.MeshQuad q,RenderSettings s,boolean translucent,
+                             double[] projection,int projectionOffset,int[] bounds,int boundsOffset,SpriteAtlas.Entry entry) {
+        int[] colors=q.vertexColors;
+        r.drawQuadProjected(q.x0,q.y0,q.z0,q.x1,q.y1,q.z1,q.x2,q.y2,q.z2,q.x3,q.y3,q.z3,
+            q.u0,q.v0,q.u1,q.v1,q.u2,q.v2,q.u3,q.v3,q.spriteId,q.rgb,q.image,q.tintR,q.tintG,q.tintB,
+            q.shade*s.ambientShadeScale,q.ao,translucent,q.doubleSided,colors,projection,projectionOffset,bounds,boundsOffset,entry,s.ambientShadeScale);
     }
 
     /** 一次适配整周旋转，保持相机中心和正交缩放固定。 */
@@ -568,21 +623,7 @@ public final class SchematicRenderer {
     }
 
     private static double[] meshBounds(SceneMesh mesh) {
-        double minXw = Double.MAX_VALUE, maxXw = -Double.MAX_VALUE;
-        double minYw = Double.MAX_VALUE, maxYw = -Double.MAX_VALUE;
-        double minZw = Double.MAX_VALUE, maxZw = -Double.MAX_VALUE;
-        for (var layer : List.of(mesh.solid, mesh.cutout, mesh.translucent, mesh.portal, mesh.fluid)) {
-            for (SceneMesh.MeshQuad q : layer) {
-                if(q.decorativeEffect())continue;
-                minXw = Math.min(minXw, Math.min(Math.min(q.x0, q.x1), Math.min(q.x2, q.x3)));
-                maxXw = Math.max(maxXw, Math.max(Math.max(q.x0, q.x1), Math.max(q.x2, q.x3)));
-                minYw = Math.min(minYw, Math.min(Math.min(q.y0, q.y1), Math.min(q.y2, q.y3)));
-                maxYw = Math.max(maxYw, Math.max(Math.max(q.y0, q.y1), Math.max(q.y2, q.y3)));
-                minZw = Math.min(minZw, Math.min(Math.min(q.z0, q.z1), Math.min(q.z2, q.z3)));
-                maxZw = Math.max(maxZw, Math.max(Math.max(q.z0, q.z1), Math.max(q.z2, q.z3)));
-            }
-        }
-        return minXw == Double.MAX_VALUE ? null : new double[]{minXw, minYw, minZw, maxXw, maxYw, maxZw};
+        return mesh.bounds();
     }
 
     private static double[] viewSpansForCamera(Camera cam, SceneMesh mesh) {

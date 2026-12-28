@@ -18,11 +18,17 @@ public final class BlockRegistry {
         public final BlockState defaultState;
 
         public final Map<String, Object> definition;
+        public final boolean missing;
 
         BlockInfo(String id, LinkedHashMap<String, BlockProperty> properties, Map<String, Object> definition) {
+            this(id, properties, definition, false);
+        }
+
+        BlockInfo(String id, LinkedHashMap<String, BlockProperty> properties, Map<String, Object> definition, boolean missing) {
             this.id = id;
             this.properties.putAll(properties);
             this.definition = definition;
+            this.missing = missing;
             BlockProperty[] props = properties.values().toArray(BlockProperty[]::new);
             int[] defaults = new int[props.length];
             for (int i = 0; i < props.length; i++) defaults[i] = 0;
@@ -43,6 +49,7 @@ public final class BlockRegistry {
 
     private final Map<String, BlockInfo> blocks = new HashMap<>();
     private final Map<String, BlockInfo> aliasBlocks = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, BlockInfo> missingBlocks = new java.util.concurrent.ConcurrentHashMap<>();
     private final ResourceManager resources;
 
     private BlockRegistry(ResourceManager resources) {
@@ -346,8 +353,14 @@ public final class BlockRegistry {
     public BlockInfo getOrMissing(String blockId) {
         BlockInfo info = this.get(blockId);
         if (info != null) return info;
-        // 缺失方块使用占位信息，后续显示粉黑缺失纹理。
-        return this.blocks.computeIfAbsent(blockId, id -> new BlockInfo(id, new LinkedHashMap<>(), new HashMap<>()));
+        // 当前客户端不存在该方块：保留逻辑占位以支持 NBT/材料统计，渲染阶段跳过不绘制。
+        return this.missingBlocks.computeIfAbsent(blockId, id -> new BlockInfo(id, new LinkedHashMap<>(), new HashMap<>(), true));
+    }
+
+    /** 当前客户端（含已加载资源包及跨版本替身）是否不存在该方块定义。 */
+    public boolean isMissing(String blockId) {
+        BlockInfo info = this.get(blockId);
+        return info == null || info.missing || info.definition.isEmpty();
     }
 
     public boolean has(String blockId) {

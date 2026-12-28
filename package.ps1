@@ -171,7 +171,7 @@ if ($IncludeSkinCache) {
 Write-Host "`n[5/7] Copying the Electron shell..."
 $stageWebapp = Join-Path $stageDir 'webapp'
 New-Item -ItemType Directory -Path $stageWebapp | Out-Null
-foreach ($f in @('main.js', 'preload.js', 'engine-client.js', 'background-exports.js', 'runtime.js', 'performance-policy.js', 'ui-settings.js', 'scene-transfer.js', 'cache-cleanup.js', 'schematic-formats.js', 'updater.js', 'mc-linkage.js', 'sheet-style.js', 'package.json', 'app.ico', 'icon.png', 'projection-file.svg', 'projection-file.ico', 'grass-block.svg')) {
+foreach ($f in @('main.js', 'preload.js', 'engine-client.js', 'background-exports.js', 'runtime.js', 'performance-policy.js', 'ui-settings.js', 'scene-transfer.js', 'cache-cleanup.js', 'schematic-formats.js', 'updater.js', 'mc-linkage.js', 'sheet-style.js', 'live-bridge.js', 'mcp-server.js', 'package.json', 'app.ico', 'icon.png', 'projection-file.svg', 'projection-file.ico', 'grass-block.svg')) {
     Copy-Item (Join-Path $webapp $f) -Destination $stageWebapp
 }
 Copy-Item (Join-Path $webapp 'renderer') -Destination $stageWebapp -Recurse
@@ -309,7 +309,7 @@ if (-not $SkipElectron) {
         publishedAt = [DateTime]::UtcNow.ToString('o')
         runtimeSignature = $releaseInfo.runtimeSignature
         releaseUrl = "https://github.com/$($releaseInfo.repo)/releases/tag/$tag"
-        notes = "投影渲染 $($releaseInfo.display) 修了一下图标bug。"
+        notes = "投影渲染 $($releaseInfo.display) 全方位优化：CPU 渲染与场景构建无损提速 2.7×～4.4×，新增多投影组合工作区、WorldEdit 批量编辑与 MCP 接口。"
         portable = [ordered]@{
             name = $zipFileName
             url = "https://github.com/$($releaseInfo.repo)/releases/download/$tag/$zipFileName"

@@ -10,6 +10,7 @@ const {cleanInventory}=require('./renderer/editor-inventory');
 const { normalizeSheetStyle } = require('./sheet-style');
 const BACKGROUND_LIMIT = 10 * 1024 * 1024;
 const RECENT_PROJECTION_LIMIT = 8;
+const WORKSPACE_LIMIT = 12;
 const SHEET_ASSET_EXTS = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' };
 const BACKGROUND_MODES = new Set(['studio', 'checker', 'sky', 'white', 'dark', 'image', 'color']);
 const AUTHOR_URL = 'https://www.bilibili.com/video/BV1UT42167xb/?share_source=copy_web&vd_source=d1e157c09b3321a7ecaf103abcde1586';
@@ -42,6 +43,26 @@ function cleanRecentProjections(raw) {
   return recent;
 }
 
+function cleanWorkspaces(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const rawPath = typeof item === 'string' ? item : item?.path;
+    if (typeof rawPath !== 'string' || !path.isAbsolute(rawPath)) continue;
+    const dirPath = path.resolve(rawPath);
+    const key = process.platform === 'win32' ? dirPath.toLowerCase() : dirPath;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const name = (typeof item === 'object' && typeof item?.name === 'string' && item.name.trim())
+      ? item.name.trim().slice(0, 120)
+      : (path.basename(dirPath) || dirPath);
+    out.push({ path: dirPath, name });
+    if (out.length >= WORKSPACE_LIMIT) break;
+  }
+  return out;
+}
+
 class UiSettings {
   constructor(home) {
     this.directory = path.join(home, 'settings');
@@ -63,6 +84,7 @@ class UiSettings {
         sidebarCollapsed: stored.sidebarCollapsed === true,
         toolRailCollapsed: stored.toolRailCollapsed === true,
         recentProjections: cleanRecentProjections(stored.recentProjections),
+        workspaces: cleanWorkspaces(stored.workspaces),
         realLighting: stored.realLighting !== false,
         lodPreview: stored.lodPreview !== false,
         largeProjection: stored.largeProjection === true,
@@ -122,6 +144,7 @@ class UiSettings {
       sidebarCollapsed: stored.sidebarCollapsed,
       toolRailCollapsed: stored.toolRailCollapsed,
       recentProjections: stored.recentProjections,
+      workspaces: stored.workspaces,
       realLighting: stored.realLighting,
       lodPreview: stored.lodPreview,
       largeProjection: stored.largeProjection,
@@ -246,4 +269,4 @@ class UiSettings {
     }
   }
 }
-module.exports = { UiSettings, AUTHOR_URL, BACKGROUND_LIMIT, cleanMappingRules, cleanRecentProjections };
+module.exports = { UiSettings, AUTHOR_URL, BACKGROUND_LIMIT, cleanMappingRules, cleanRecentProjections, cleanWorkspaces };

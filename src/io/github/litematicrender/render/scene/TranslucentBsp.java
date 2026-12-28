@@ -18,6 +18,12 @@ public final class TranslucentBsp {
     public int maximumDepth;
     private final int limit;
     private int generated;
+    private MeshQuad[] quadPool=new MeshQuad[0];
+    private double[] nx=new double[0],ny=new double[0],nz=new double[0],nd=new double[0];
+    private double[] minX=new double[0],maxX=new double[0],minY=new double[0],maxY=new double[0],minZ=new double[0],maxZ=new double[0];
+    private byte[] axis=new byte[0];
+    private boolean[] valid=new boolean[0];
+    private int poolSize;
     private record Vertex(double x,double y,double z,double u,double v,double ao,double r,double g,double b) {
         Vertex mix(Vertex other,double t){return new Vertex(x+(other.x-x)*t,y+(other.y-y)*t,z+(other.z-z)*t,u+(other.u-u)*t,v+(other.v-v)*t,ao+(other.ao-ao)*t,r+(other.r-r)*t,g+(other.g-g)*t,b+(other.b-b)*t);}
     }
@@ -39,46 +45,98 @@ public final class TranslucentBsp {
         return true;
     }
     public static TranslucentBsp build(List<MeshQuad> input) {
-        var tree=new TranslucentBsp(input.size());var planar=new ArrayList<MeshQuad>();
+        var tree=new TranslucentBsp(input.size());tree.ensurePool(Math.max(16,input.size()));
         for(MeshQuad face:input) {
             double[] plane=plane(face);
             if(plane==null)continue;
             double fourth=plane[0]*face.x3+plane[1]*face.y3+plane[2]*face.z3-plane[3];
             boolean affineAo=face.ao==null||Math.abs(face.ao[0]+face.ao[2]-face.ao[1]-face.ao[3])<1e-6;
             boolean affineUv=Math.abs(face.u0+face.u2-face.u1-face.u3)<1e-6&&Math.abs(face.v0+face.v2-face.v1-face.v3)<1e-6;
-            if(Math.abs(fourth)>EPS||!affineAo||!affineUv||!affineColor(face)){var vertices=vertices(face);planar.add(polygon(face,List.of(vertices.get(0),vertices.get(1),vertices.get(2))));if(vertices.size()>3)planar.add(polygon(face,List.of(vertices.get(0),vertices.get(2),vertices.get(3))));}
-            else planar.add(face);
+            if(Math.abs(fourth)>EPS||!affineAo||!affineUv||!affineColor(face)){var vertices=vertices(face);tree.addFace(polygon(face,List.of(vertices.get(0),vertices.get(1),vertices.get(2))));if(vertices.size()>3)tree.addFace(polygon(face,List.of(vertices.get(0),vertices.get(2),vertices.get(3))));}
+            else tree.addFace(face);
         }
-        tree.generated=planar.size();if(!planar.isEmpty())tree.buildNode(planar,0);return tree;
+        tree.generated=tree.poolSize;
+        if(tree.poolSize>0){int[] ids=new int[tree.poolSize];for(int i=0;i<ids.length;i++)ids[i]=i;tree.buildNode(ids,ids.length,0);}
+        return tree;
     }
-    private int buildNode(List<MeshQuad> input,int depth) {
+    private static final class IdBuffer {
+        int[] values;int size;
+        IdBuffer(int initial){values=new int[Math.max(8,initial)];}
+        void add(int id){if(size==values.length)values=Arrays.copyOf(values,values.length*2);values[size++]=id;}
+    }
+    private void ensurePool(int needed) {
+        if(quadPool.length>=needed)return;
+        int capacity=Math.max(needed,Math.max(16,quadPool.length*2));quadPool=Arrays.copyOf(quadPool,capacity);
+        nx=Arrays.copyOf(nx,capacity);ny=Arrays.copyOf(ny,capacity);nz=Arrays.copyOf(nz,capacity);nd=Arrays.copyOf(nd,capacity);
+        minX=Arrays.copyOf(minX,capacity);maxX=Arrays.copyOf(maxX,capacity);minY=Arrays.copyOf(minY,capacity);maxY=Arrays.copyOf(maxY,capacity);
+        minZ=Arrays.copyOf(minZ,capacity);maxZ=Arrays.copyOf(maxZ,capacity);axis=Arrays.copyOf(axis,capacity);valid=Arrays.copyOf(valid,capacity);
+    }
+    private int addFace(MeshQuad face) {
+        ensurePool(poolSize+1);int id=poolSize++;quadPool[id]=face;
+        double ax=face.x1-face.x0,ay=face.y1-face.y0,az=face.z1-face.z0,bx=face.x2-face.x0,by=face.y2-face.y0,bz=face.z2-face.z0;
+        double x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,length=Math.sqrt(x*x+y*y+z*z);
+        axis[id]=-1;
+        if(length>=1e-10){x/=length;y/=length;z/=length;nx[id]=x;ny[id]=y;nz[id]=z;nd[id]=x*face.x0+y*face.y0+z*face.z0;valid[id]=true;
+            if(y==0&&z==0)axis[id]=0;else if(x==0&&z==0)axis[id]=1;else if(x==0&&y==0)axis[id]=2;
+        }
+        minX[id]=Math.min(Math.min(face.x0,face.x1),Math.min(face.x2,face.x3));maxX[id]=Math.max(Math.max(face.x0,face.x1),Math.max(face.x2,face.x3));
+        minY[id]=Math.min(Math.min(face.y0,face.y1),Math.min(face.y2,face.y3));maxY[id]=Math.max(Math.max(face.y0,face.y1),Math.max(face.y2,face.y3));
+        minZ[id]=Math.min(Math.min(face.z0,face.z1),Math.min(face.z2,face.z3));maxZ[id]=Math.max(Math.max(face.z0,face.z1),Math.max(face.z2,face.z3));
+        return id;
+    }
+    private int buildNode(int[] input,int inputSize,int depth) {
         maximumDepth=Math.max(maximumDepth,depth);
         int index=nodes.size();
-        double[] selected=null;long best=Long.MAX_VALUE;
-        if(depth<144&&generated<limit)for(int sample=0;sample<Math.min(12,input.size());sample++) {
-            var anchor=input.get(sample*input.size()/Math.min(12,input.size()));
-            double[] candidate=plane(anchor);if(candidate==null||classify(anchor,candidate)!=0)continue;
+        int selected=-1;long best=Long.MAX_VALUE;
+        if(depth<144&&generated<limit) {
+            int samples=Math.min(12,inputSize);int[] seen=new int[samples];int seenCount=0;
+            for(int sample=0;sample<samples;sample++) {
+            int anchorId=input[sample*inputSize/samples];if(!valid[anchorId]||classify(anchorId,anchorId)!=0)continue;
+            boolean duplicate=false;for(int p=0;p<seenCount;p++)if(samePlane(anchorId,seen[p])){duplicate=true;break;}
+            if(duplicate)continue;seen[seenCount++]=anchorId;
             int front=0,back=0,split=0;
-            for(MeshQuad face:input){int side=classify(face,candidate);if(side==1)front++;else if(side==-1)back++;else if(side==2)split++;}
+            for(int i=0;i<inputSize;i++){int side=classify(input[i],anchorId);if(side==1)front++;else if(side==-1)back++;else if(side==2)split++;}
             long score=Math.abs(front-back)+(long)split*5;
-            if(score<best){best=score;selected=candidate;}
-        }
-        Node node=new Node(selected==null?new double[4]:selected);nodes.add(node);
-        if(selected==null){node.first=faces.size();node.count=input.size();faces.addAll(input);fallbackLeaves++;return index;}
-        var front=new ArrayList<MeshQuad>();var back=new ArrayList<MeshQuad>();var coplanar=new ArrayList<MeshQuad>();
-        for(MeshQuad face:input) {
-            int side=classify(face,selected);
-            if(side==1)front.add(face);else if(side==-1)back.add(face);else if(side==0)coplanar.add(face);
-            else {
-                var vertices=vertices(face);
-                addPolygons(face,clip(vertices,selected,true),front);
-                addPolygons(face,clip(vertices,selected,false),back);
+            if(score<best){best=score;selected=anchorId;}
             }
         }
-        node.first=faces.size();node.count=coplanar.size();faces.addAll(coplanar);
-        if(!front.isEmpty())node.front=buildNode(front,depth+1);
-        if(!back.isEmpty())node.back=buildNode(back,depth+1);
+        double[] selectedPlane=selected<0?new double[4]:new double[]{nx[selected],ny[selected],nz[selected],nd[selected]};
+        Node node=new Node(selectedPlane);nodes.add(node);
+        if(selected<0){node.first=faces.size();node.count=inputSize;for(int i=0;i<inputSize;i++)faces.add(quadPool[input[i]]);fallbackLeaves++;return index;}
+        IdBuffer front=new IdBuffer(inputSize),back=new IdBuffer(inputSize),coplanar=new IdBuffer(inputSize);
+        for(int i=0;i<inputSize;i++) {
+            int id=input[i],side=classify(id,selected);
+            if(side==1)front.add(id);else if(side==-1)back.add(id);else if(side==0)coplanar.add(id);
+            else {
+                MeshQuad face=quadPool[id];var vertices=vertices(face);
+                var frontPolygons=new ArrayList<MeshQuad>(2);var backPolygons=new ArrayList<MeshQuad>(2);
+                addPolygons(face,clip(vertices,selectedPlane,true),frontPolygons);addPolygons(face,clip(vertices,selectedPlane,false),backPolygons);
+                for(MeshQuad splitFace:frontPolygons)front.add(addFace(splitFace));for(MeshQuad splitFace:backPolygons)back.add(addFace(splitFace));
+            }
+        }
+        node.first=faces.size();node.count=coplanar.size;for(int i=0;i<coplanar.size;i++)faces.add(quadPool[coplanar.values[i]]);
+        if(front.size>0)node.front=buildNode(front.values,front.size,depth+1);
+        if(back.size>0)node.back=buildNode(back.values,back.size,depth+1);
         return index;
+    }
+    private boolean samePlane(int a,int b) {
+        return Math.abs(nx[a]-nx[b])<1e-10&&Math.abs(ny[a]-ny[b])<1e-10&&Math.abs(nz[a]-nz[b])<1e-10&&Math.abs(nd[a]-nd[b])<1e-10;
+    }
+    private int classify(int id,int planeId) {
+        double low,high;
+        switch(axis[planeId]) {
+            case 0 -> {double a=minX[id]*nx[planeId]-nd[planeId],b=maxX[id]*nx[planeId]-nd[planeId];low=Math.min(a,b);high=Math.max(a,b);}
+            case 1 -> {double a=minY[id]*ny[planeId]-nd[planeId],b=maxY[id]*ny[planeId]-nd[planeId];low=Math.min(a,b);high=Math.max(a,b);}
+            case 2 -> {double a=minZ[id]*nz[planeId]-nd[planeId],b=maxZ[id]*nz[planeId]-nd[planeId];low=Math.min(a,b);high=Math.max(a,b);}
+            default -> {
+                MeshQuad face=quadPool[id];double a=face.x0*nx[planeId]+face.y0*ny[planeId]+face.z0*nz[planeId]-nd[planeId];
+                double b=face.x1*nx[planeId]+face.y1*ny[planeId]+face.z1*nz[planeId]-nd[planeId];
+                double c=face.x2*nx[planeId]+face.y2*ny[planeId]+face.z2*nz[planeId]-nd[planeId];
+                double d=face.x3*nx[planeId]+face.y3*ny[planeId]+face.z3*nz[planeId]-nd[planeId];
+                low=Math.min(Math.min(a,b),Math.min(c,d));high=Math.max(Math.max(a,b),Math.max(c,d));
+            }
+        }
+        return low>=-EPS&&high>EPS?1:high<=EPS&&low<-EPS?-1:low>=-EPS&&high<=EPS?0:2;
     }
     private void addPolygons(MeshQuad original,List<Vertex> vertices,List<MeshQuad> output) {
         if(vertices.size()<3)return;

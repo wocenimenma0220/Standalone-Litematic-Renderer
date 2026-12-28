@@ -2,6 +2,7 @@ package io.github.litematicrender.render.scene;
 
 import java.util.ArrayList;
 import java.util.List;
+import io.github.litematicrender.render.SpriteAtlas;
 
 /** 按材质组织几何；不透明面写深度，所有混合面统一排序。 */
 public final class SceneMesh {
@@ -32,6 +33,12 @@ public final class SceneMesh {
         public final float cx, cy, cz;
         /** 十字植物和火把侧面等无固定朝向的面需双面绘制，不能剔除背面。 */
         public final boolean doubleSided;
+        /** Axis-aligned face normal: -Y,+Y,-Z,+Z,-X,+X; -1 means non-cardinal/two-sided. */
+        public final byte cardinalFace;
+        public final float cardinalNormalMagnitude;
+        public transient volatile SpriteAtlas cachedAtlas;
+        public transient int cachedAtlasVersion;
+        public transient volatile SpriteAtlas.Entry cachedEntry;
         /** 面片归属格与区域不随模型越界延伸而改变。 */
         public int blockX, blockY, blockZ;
         /** 远处 LOD 也需保留薄边界几何。 */
@@ -79,9 +86,27 @@ public final class SceneMesh {
             this.ao = ao;
             this.layer = layer;
             this.doubleSided = doubleSided;
+            float ax=xs[1]-xs[0],ay=ys[1]-ys[0],az=zs[1]-zs[0];
+            float bx=xs[2]-xs[0],by=ys[2]-ys[0],bz=zs[2]-zs[0];
+            float nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+            if(doubleSided) {this.cardinalFace=-1;this.cardinalNormalMagnitude=0;}
+            else if(nx==0f&&nz==0f&&Math.abs(ny)>1e-6f) {this.cardinalFace=(byte)(ny<0f?0:1);this.cardinalNormalMagnitude=Math.abs(ny);}
+            else if(nx==0f&&ny==0f&&Math.abs(nz)>1e-6f) {this.cardinalFace=(byte)(nz<0f?2:3);this.cardinalNormalMagnitude=Math.abs(nz);}
+            else if(ny==0f&&nz==0f&&Math.abs(nx)>1e-6f) {this.cardinalFace=(byte)(nx<0f?4:5);this.cardinalNormalMagnitude=Math.abs(nx);}
+            else {this.cardinalFace=-1;this.cardinalNormalMagnitude=0;}
             this.cx = (xs[0] + xs[1] + xs[2] + xs[3]) / 4f;
             this.cy = (ys[0] + ys[1] + ys[2] + ys[3]) / 4f;
             this.cz = (zs[0] + zs[1] + zs[2] + zs[3]) / 4f;
+        }
+
+        public SpriteAtlas.Entry atlasEntry(SpriteAtlas atlas) {
+            int version=atlas.version();
+            SpriteAtlas.Entry cached=this.cachedEntry;
+            if(cached!=null&&cached.atlas==atlas&&cached.atlasVersion==version)return cached;
+            if(this.spriteId==null||this.image!=null)return null;
+            SpriteAtlas.Entry entry=atlas.getOrMissingEntry(this.spriteId);
+            if(entry!=null){this.cachedAtlasVersion=version;this.cachedAtlas=atlas;this.cachedEntry=entry;}
+            return entry;
         }
     }
 
@@ -94,6 +119,28 @@ public final class SceneMesh {
     public final List<MeshQuad> waterMask = new ArrayList<>();
     public int quadCount;
     public TranslucentBsp translucentBsp;
+
+    private int boundsSolid=-1,boundsCutout=-1,boundsTranslucent=-1,boundsPortal=-1,boundsFluid=-1;
+    private double[] cachedBounds;
+
+    /** Cached, read-only world AABB; callers must not mutate the returned array. */
+    public synchronized double[] bounds() {
+        if(boundsSolid==solid.size()&&boundsCutout==cutout.size()&&boundsTranslucent==translucent.size()
+            &&boundsPortal==portal.size()&&boundsFluid==fluid.size())return cachedBounds;
+        boundsSolid=solid.size();boundsCutout=cutout.size();boundsTranslucent=translucent.size();boundsPortal=portal.size();boundsFluid=fluid.size();
+        double minX=Double.MAX_VALUE,maxX=-Double.MAX_VALUE,minY=Double.MAX_VALUE,maxY=-Double.MAX_VALUE,minZ=Double.MAX_VALUE,maxZ=-Double.MAX_VALUE;
+        for(var layer:List.of(solid,cutout,translucent,portal,fluid))for(var q:layer) {
+            if(q.decorativeEffect())continue;
+            minX=Math.min(minX,Math.min(Math.min(q.x0,q.x1),Math.min(q.x2,q.x3)));
+            maxX=Math.max(maxX,Math.max(Math.max(q.x0,q.x1),Math.max(q.x2,q.x3)));
+            minY=Math.min(minY,Math.min(Math.min(q.y0,q.y1),Math.min(q.y2,q.y3)));
+            maxY=Math.max(maxY,Math.max(Math.max(q.y0,q.y1),Math.max(q.y2,q.y3)));
+            minZ=Math.min(minZ,Math.min(Math.min(q.z0,q.z1),Math.min(q.z2,q.z3)));
+            maxZ=Math.max(maxZ,Math.max(Math.max(q.z0,q.z1),Math.max(q.z2,q.z3)));
+        }
+        cachedBounds=minX==Double.MAX_VALUE?null:new double[]{minX,minY,minZ,maxX,maxY,maxZ};
+        return cachedBounds;
+    }
 
     /** 半透明几何只在场景构建时细分一次，每帧仅按相机重排。 */
     public final List<MeshQuad> portalSorted = new ArrayList<>();

@@ -56,7 +56,8 @@ public final class MaterialList {
         if(limit==0)warnings.add("未知堆叠上限："+id+"，不推测盒数。");
         var entry=target.computeIfAbsent(key,k->new Entry(id,label,limit));entry.count=Math.addExact(entry.count,count);
     }
-    public Map<String,Object> collect(LitematicaSchematic schematic) {
+    public Map<String,Object> collect(LitematicaSchematic schematic) { return collect(schematic,true); }
+    public Map<String,Object> collect(LitematicaSchematic schematic,boolean includeIcons) {
         building.clear();contents.clear();warnings.clear();
         for(var region:schematic.regions().values()) {
             var counts=new HashMap<BlockState,Long>();region.blocks.forEachNonAir((x,y,z,s)->counts.merge(s,1L,Math::addExact));
@@ -74,10 +75,12 @@ public final class MaterialList {
             if(saved<expected)warnings.add("有容器未保存库存，材料表仅包含已知内容。");
             for(var entity:region.entities){inventory(entity.data(),1,0);entity(entity);}
         }
-        var result=new LinkedHashMap<String,Object>();result.put("building",rows(building));result.put("contents",rows(contents));
+        var result=new LinkedHashMap<String,Object>();result.put("building",rows(building,includeIcons));result.put("contents",rows(contents,includeIcons));
         result.put("warnings",new ArrayList<>(warnings));result.put("boxSlots",27);result.put("boxThreshold",.5);
         result.put("waterBucketCount",building.containsKey("minecraft:water_bucket")?building.get("minecraft:water_bucket").count:0L);result.put("waterAsIce",false);
-        result.put("ice",Map.of("id","minecraft:ice","name",name("minecraft:ice"),"maxStack",limits.get("minecraft:ice"),"icon",icons.icon("minecraft:ice")));return result;
+        var iceMap=new LinkedHashMap<String,Object>();iceMap.put("id","minecraft:ice");iceMap.put("name",name("minecraft:ice"));iceMap.put("maxStack",limits.get("minecraft:ice"));
+        if(includeIcons)iceMap.put("icon",icons.icon("minecraft:ice"));
+        result.put("ice",iceMap);return result;
     }
     private void block(BlockState state,long count) {
         String id=state.blockId,path=id.substring(id.indexOf(':')+1);long multiplier=1;
@@ -162,7 +165,7 @@ public final class MaterialList {
         else if(old!=null)inventory(id.endsWith("bundle")?old:old.getCompound("BlockEntityTag").orElse(null),count,depth+1);
     }
     private static int integer(String value,int fallback){try{return Integer.parseInt(value);}catch(Exception ignored){return fallback;}}
-    private List<Map<String,Object>> rows(Map<String,Entry> source) {
+    private List<Map<String,Object>> rows(Map<String,Entry> source,boolean includeIcons) {
         var entries=new ArrayList<>(source.values());entries.sort(Comparator.<Entry>comparingLong(e->e.count).reversed().thenComparing(e->e.name).thenComparing(e->e.id));
         var duplicates=new HashMap<String,Integer>();for(var e:entries)duplicates.merge(e.name,1,Integer::sum);
         var output=new ArrayList<Map<String,Object>>();int index=0;
@@ -170,7 +173,8 @@ public final class MaterialList {
             var row=new LinkedHashMap<String,Object>();String label=e.name;
             if(duplicates.get(e.name)>1)label+="（物品数据 "+(++index)+"）";
             row.put("id",e.id);row.put("name",label);row.put("count",e.count);row.put("maxStack",e.stack);
-            row.put("icon",icons.icon(e.id));if(source==building&&blockEstimates.containsKey(e.id))row.put("estimatedItem",blockEstimates.get(e.id));
+            if(includeIcons)row.put("icon",icons.icon(e.id));
+            if(source==building&&blockEstimates.containsKey(e.id))row.put("estimatedItem",blockEstimates.get(e.id));
             quantities(row,e.count);
             output.add(row);
         }

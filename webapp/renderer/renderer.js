@@ -198,11 +198,16 @@ function renderRecentHistory(entries) {
 
     copy.append(name, meta);
     button.append(icon, copy);
-    button.addEventListener('click', () => {
-      if (item.path) loadFile(item.path).catch(error => log('重新打开历史投影失败：' + error.message, 'err'));
-    });
-    list.append(button);
+    if (window.workspaceExplorer?.mountHistoryItem) {
+      window.workspaceExplorer.mountHistoryItem(list, button, item);
+    } else {
+      button.addEventListener('click', () => {
+        if (item.path) loadFile(item.path).catch(error => log('重新打开历史投影失败：' + error.message, 'err'));
+      });
+      list.append(button);
+    }
   }
+  window.workspaceExplorer?.syncHistorySelectionUi?.();
 }
 
 function setBusy(on, text) {
@@ -249,16 +254,34 @@ function updateButtons() {
 }
 
 
+function isEditLightingFrozen() {
+  return !!(window.projectionEditor?.enabled || state.editLightingFrozen);
+}
+function effectiveLighting(options = {}) {
+  if (options.forceLightingUpdate) {
+    return { lightingEnabled: els.lightingEnabled.checked, realLighting: els.realLighting.checked };
+  }
+  if (isEditLightingFrozen()) {
+    return { lightingEnabled: false, realLighting: false };
+  }
+  return { lightingEnabled: els.lightingEnabled.checked, realLighting: els.realLighting.checked };
+}
+function syncEditLightingHint() {
+  const hint = $('editLightingFreezeHint');
+  if (hint) hint.classList.toggle('hidden', !isEditLightingFrozen());
+}
+
 function renderParams(width, height) {
   const transparent = ['studio', 'checker'].includes(els.bgMode.value) || els.transparent.checked;
+  const lightFlags = effectiveLighting();
   const params = {
     rotation: Number(els.rotation.value),
     slant: Number(els.slant.value),
     width,
     height,
     transparent,
-    realLighting: els.realLighting.checked,
-    lightingEnabled: els.lightingEnabled.checked,
+    realLighting: lightFlags.realLighting,
+    lightingEnabled: lightFlags.lightingEnabled,
     selection:state.selection?.bounds(state.viewReady&&state.view?{min:state.view.min,max:state.view.max}:null)||undefined,
   };
   if (!transparent) {
@@ -396,8 +419,9 @@ async function buildView(options = {}) {
   setBusy(true, state.largeProjection ? '生成分块模型…' : '生成完整模型…');
   let streamed = state.largeProjection;
   try {
+    const lightFlags = effectiveLighting(options);
     if(state.largeProjection) {
-      const job=await window.engine.beginPreview({force:options.force===true,realLighting:els.realLighting.checked,lightingEnabled:els.lightingEnabled.checked});
+      const job=await window.engine.beginPreview({force:options.force===true,realLighting:lightFlags.realLighting,lightingEnabled:lightFlags.lightingEnabled});
       if(generation!==gpuBuildGeneration)return;
       state.scenePreparing=true;state.previewJobId=job.id;updateButtons();let shown=false,live=false,sequence=0,lastPriority='',lastPriorityAt=0;
       previewPushWaiter={id:job.id,latest:null,wake:null};
@@ -452,7 +476,7 @@ async function buildView(options = {}) {
       }finally{if(previewPushWaiter?.id===job.id)previewPushWaiter=null;}
       return;
     }
-    const res = await window.engine.exportScene({force:options.force===true,realLighting:els.realLighting.checked,lightingEnabled:els.lightingEnabled.checked,streaming:false,progressId:String(generation)});
+    const res = await window.engine.exportScene({force:options.force===true,realLighting:lightFlags.realLighting,lightingEnabled:lightFlags.lightingEnabled,streaming:false,progressId:String(generation)});
     if(generation!==gpuBuildGeneration)return;
     streamed=!!res.meshTransfer;await applyGpuScene(res,{...options,generation});
   } catch (err) {
@@ -695,7 +719,7 @@ function drawView(interactive = false) {
   cam.background = background;
   cam.searchDim=!!(window.blockSearch?.active&&$('blockSearchDim').checked);
   cam.searchRevision=window.blockSearch?.revision||0;
-  cam.editTarget=window.projectionEditor?.enabled?window.projectionEditor.target:null;
+  cam.editTarget=window.workspaceExplorer?.previewBox||(window.projectionEditor?.enabled?window.projectionEditor.target:null);
   if(window.projectionEditor?.dirty)cam.occlusion=false;
   cam.lodEnabled=state.lodPreview;
   if(state.overview){cam.lodEnabled=true;cam.lodLevel=3;}
@@ -1487,19 +1511,26 @@ window.addEventListener('dragend',hideFileDropHint);
 window.addEventListener('blur',hideFileDropHint);
 window.addEventListener('drop',event=>{
   event.preventDefault();hideFileDropHint();
+  if(window.workspaceExplorer?.handleInternalDrop?.(event))return;
   const files=Array.from(event.dataTransfer?.files||[]);
   if(!files.length)return;
-  if(files.length!==1||!SchematicFormats.accepts(files[0].name)){
-    log('请每次拖入一个 '+SchematicFormats.label+' 文件。','err');return;
+  const validFiles=files.filter(f=>SchematicFormats.accepts(f.name));
+  if(!validFiles.length){
+    log('请拖入 '+SchematicFormats.label+' 文件。','err');return;
   }
   try{
-    const file=window.shellApi.droppedFilePath(files[0]);
-    if(!file){log('无法读取拖入文件的路径，请从文件夹拖入投影。','err');return;}
-    loadFile(file);
+    const paths=validFiles.map(f=>window.shellApi.droppedFilePath(f)).filter(Boolean);
+    if(!paths.length){log('无法读取拖入文件的路径，请从文件夹拖入投影。','err');return;}
+    if(window.workspaceExplorer?.handleExternalFilesDrop?.(event,paths))return;
+    if(paths.length>1){
+      window.workspaceExplorer.composeBatch(paths,{enterEditMode:true}).catch(error=>log('批量组合加载失败：'+error.message,'err'));
+      return;
+    }
+    loadFile(paths[0]);
   }catch(error){log('拖入文件失败：'+error.message,'err');}
 });
 
-async function loadFile(file) {
+async function loadFile(file, options = {}) {
   if (!state.resourcesLoaded) {
     pendingOpen = file;
     await window.__resourcesReady;
@@ -1510,7 +1541,12 @@ async function loadFile(file) {
   if(window.projectionEditor?.dirty)await window.projectionEditor.flush(false);
   const recovery=hasActiveRender()||state.stopping?stopRendering():Promise.resolve();
   const opening=++fileOpenGeneration;
+  const keepFreeze = options.keepEditLightingFrozen === true;
   discardPreview();
+  if (keepFreeze) {
+    state.editLightingFrozen = true;
+    if (typeof syncEditLightingHint === 'function') syncEditLightingHint();
+  }
   state.file=file;state.info=null;state.fileOpening=true;state.engineNeedsOpen=true;
   els.fileInfo.classList.add('hidden');
   $('errorNotice').classList.add('hidden');
@@ -1551,6 +1587,7 @@ async function loadFile(file) {
       return;
     }
     await buildView();
+    window.workspaceExplorer?.refreshPlacements?.().catch(()=>{});
   } catch (err) {
     if(opening!==fileOpenGeneration)return;
     log('打开失败：' + err.message, 'err');
@@ -1717,9 +1754,25 @@ els.previewBackend.addEventListener('change',async()=>{
   if(state.file)await buildView({preserveCamera:true});else setBusy(false);
 });
 
+$('btnManualRelight')?.addEventListener('click', async () => {
+  if (!state.file || state.rendering || state.scenePreparing) return;
+  try {
+    await buildView({ force: true, preserveCamera: true, forceLightingUpdate: true });
+    log('已手动重新计算当前光照。', 'ok');
+  } catch (error) {
+    log('刷新光照失败：' + error.message, 'err');
+  }
+});
+
 els.lightingEnabled.addEventListener('change',async()=>{
-  const enabled=els.lightingEnabled.checked;setBusy(true,'更新光照…');
-  try{await window.appUi.setLightingEnabled(enabled);window.SheetExporter?.invalidateCache();if(state.file&&!state.sheetMode)await buildView({preserveCamera:true});}
+  const enabled=els.lightingEnabled.checked;
+  if(isEditLightingFrozen()){
+    try{await window.appUi.setLightingEnabled(enabled);window.SheetExporter?.invalidateCache();log('已保存光照偏好；编辑模式下光照不主动更新，可点击「刷新光照」或退出编辑后生效。');}
+    catch(error){els.lightingEnabled.checked=!enabled;log(error.message,'err');}
+    updateButtons();return;
+  }
+  setBusy(true,'更新光照…');
+  try{await window.appUi.setLightingEnabled(enabled);window.SheetExporter?.invalidateCache();if(state.file&&!state.sheetMode)await buildView({preserveCamera:true,forceLightingUpdate:true});}
   catch(error){els.lightingEnabled.checked=!enabled;log(error.message,'err');}
   finally{setBusy(false);}
 });
@@ -1753,6 +1806,17 @@ els.showCoordinates.addEventListener('change',async()=>{
 });
 els.realLighting.addEventListener('change', async () => {
   const enabled = els.realLighting.checked;
+  if (isEditLightingFrozen()) {
+    try {
+      await window.appUi.setRealLighting(enabled);
+      window.SheetExporter?.invalidateCache();
+      log('已保存平滑光照偏好；编辑模式下光照不主动更新，可点击「刷新光照」或退出编辑后生效。');
+    } catch (error) {
+      els.realLighting.checked = !enabled;
+      log('保存光照设置失败：' + error.message, 'err');
+    }
+    return;
+  }
   setBusy(true, '更新光照…');
   try {
     await window.appUi.setRealLighting(enabled);
@@ -1764,7 +1828,7 @@ els.realLighting.addEventListener('change', async () => {
   }
   log(enabled ? '已开启平滑光照，正在更新预览。' : '已恢复明亮光照，正在更新预览。');
   window.SheetExporter?.invalidateCache();
-  if (state.file && !state.sheetMode) await buildView({ preserveCamera: true });
+  if (state.file && !state.sheetMode) await buildView({ preserveCamera: true, forceLightingUpdate: true });
   else setBusy(false);
 });
 
@@ -2741,5 +2805,133 @@ async function openContainerAt(clientX,clientY){
   btnRecheck?.addEventListener('click', async () => {
     const checked = await window.updaterApi.check({}).catch(() => null);
     if (checked) renderUpdateState(checked);
+  });
+})();
+
+// ---------------------------------------------------------------------------
+// Live Bridge 渲染进程处理器（供 DeepSeek Harness MCP 实时控制桌面窗口）
+// ---------------------------------------------------------------------------
+(() => {
+  if (!window.liveBridgeApi?.onRequest) return;
+  window.liveBridgeApi.onRequest(async ({ id, action, payload = {} }) => {
+    try {
+      let result;
+      if (action === 'status') {
+        result = {
+          file: state.file || '',
+          info: state.info || null,
+          resourcesLoaded: !!state.resourcesLoaded,
+          gameVersion: state.defaultGameVersion || '',
+          viewReady: !!state.viewReady,
+          previewBackend: state.previewBackend,
+          editMode: !!window.projectionEditor?.enabled,
+          editDirty: !!window.projectionEditor?.dirty,
+          editLightingFrozen: typeof isEditLightingFrozen === 'function' ? isEditLightingFrozen() : false,
+          lightingEnabled: !!els.lightingEnabled?.checked,
+          realLighting: !!els.realLighting?.checked,
+          sheetMode: !!state.sheetMode,
+          camera: {
+            rotation: Number(els.rotation?.value || 45),
+            slant: Number(els.slant?.value || 30),
+            zoom: state.zoom,
+            fly: !!state.fly,
+            flyPos: state.flyPos,
+          },
+          selection: state.selection ? {
+            enabled: !!state.selection.enabled,
+            renderEnabled: !!state.selection.renderEnabled,
+            mode: state.selection.mode,
+            layer: state.selection.layer,
+            corners: state.selection.corners,
+          } : null,
+          placements: window.workspaceExplorer?.placements || [],
+          workspaces: window.workspaceExplorer?.workspaces || [],
+        };
+      } else if (action === 'open') {
+        const list = Array.isArray(payload.paths) && payload.paths.length
+          ? payload.paths
+          : (payload.path ? [payload.path] : []);
+        if (!list.length) throw Error('缺少投影路径');
+        if (payload.compose || list.length > 1) {
+          await window.workspaceExplorer.composeBatch(list, {
+            enterEditMode: payload.enterEditMode !== false,
+            appendIfOpen: payload.append === true,
+            positions: payload.positions,
+          });
+        } else {
+          await loadFile(list[0]);
+        }
+        result = {
+          file: state.file || '',
+          info: state.info || null,
+          editMode: !!window.projectionEditor?.enabled,
+          placements: window.workspaceExplorer?.placements || [],
+        };
+      } else if (action === 'command') {
+        const cmdText = String(payload.command || '').trim();
+        if (!cmdText) throw Error('缺少指令内容');
+        const beforeCount = els.log.childElementCount;
+        const lastBefore = els.log.lastElementChild;
+        await window.CommandRouter.execute(cmdText);
+        const captured = [];
+        let node = lastBefore ? lastBefore.nextElementSibling : els.log.firstElementChild;
+        while (node) {
+          captured.push(node.textContent || '');
+          node = node.nextElementSibling;
+        }
+        if (!captured.length && els.log.childElementCount > beforeCount && els.log.lastElementChild) {
+          captured.push(els.log.lastElementChild.textContent || '');
+        }
+        result = {
+          command: cmdText,
+          logs: captured,
+          file: state.file || '',
+          info: state.info || null,
+          placements: window.workspaceExplorer?.placements || [],
+        };
+      } else if (action === 'export_sheet') {
+        if (!state.file) throw Error('桌面窗口尚未打开投影');
+        const res = await exportShowcaseSheet({
+          view1: payload.view1,
+          view2: payload.view2,
+          out: payload.out,
+          copyClipboard: payload.copyClipboard === true,
+          size: payload.size,
+          mode: payload.mode,
+        });
+        if (!res) throw Error('展示图导出失败或已取消');
+        result = {
+          out: res.out,
+          width: res.width,
+          height: res.height,
+          copied: !!res.copied,
+          elapsedMs: res.elapsedMs,
+          view1: res.view1,
+          view2: res.view2,
+        };
+      } else if (action === 'viewport_rect') {
+        const targetEl = payload.fullWindow ? document.documentElement : (els.viewport || document.documentElement);
+        const rect = targetEl.getBoundingClientRect();
+        result = { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+      } else if (action === 'placements') {
+        const op = payload.op || 'list';
+        if (op === 'list') {
+          result = { placements: await window.workspaceExplorer.refreshPlacements() };
+        } else if (op === 'move') {
+          const moved = await window.workspaceExplorer.movePlacementFast(payload.id, payload.position);
+          result = { changed: !!moved?.changed, placements: window.workspaceExplorer.placements };
+        } else if (op === 'remove') {
+          const removed = await window.workspaceExplorer.removePlacementFast(payload.id);
+          result = { changed: !!removed?.changed, placements: window.workspaceExplorer.placements };
+        } else {
+          throw Error('未知 placements 操作：' + op);
+        }
+      } else {
+        throw Error('未知 Live Bridge 操作：' + action);
+      }
+      window.liveBridgeApi.respond({ id, ok: true, result });
+    } catch (err) {
+      window.liveBridgeApi.respond({ id, ok: false, error: err?.message || String(err) });
+    }
   });
 })();

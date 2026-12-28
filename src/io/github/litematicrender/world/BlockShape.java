@@ -25,6 +25,24 @@ public final class BlockShape {
     private static final long[] NO_MASK = new long[0];
     private final Map<Quad,long[]> quadMasks=new ConcurrentHashMap<>();
 
+    /** Worker-local identity cache for the three hot categorical predicates. */
+    public static final class FastCache {
+        private final BlockShape owner;
+        private final java.util.IdentityHashMap<BlockState,Byte> values=new java.util.IdentityHashMap<>();
+        public FastCache(BlockShape owner){this.owner=owner;}
+        private int flags(BlockState state) {
+            if(state==null)return 4;
+            Byte old=values.get(state);if(old!=null)return old&255;
+            boolean occludes=owner.occludes(state),full=owner.isShapeFullBlock(state),permeable=owner.lightPermeable(state);
+            int flags=(occludes?1:0)|(full?2:0)|(permeable?4:0);values.put(state,(byte)flags);return flags;
+        }
+        public boolean occludes(BlockState state){return (flags(state)&1)!=0;}
+        public boolean isShapeFullBlock(BlockState state){return (flags(state)&2)!=0;}
+        public boolean lightPermeable(BlockState state){return (flags(state)&4)!=0;}
+        public float shadeBrightness(BlockState state){return occludes(state)&&isShapeFullBlock(state)?SHADE_FULL_BLOCK:SHADE_OPEN;}
+        public void clear(){values.clear();}
+    }
+
     /** 保守使用 16×16 边界覆盖，裁剪和半透明区域不作为完整遮挡。 */
     public boolean faceOccluded(Quad source,int face,BlockState neighbor) {
         if(neighbor==null||neighbor.isAir()||BlockRegistry.isHead(neighbor.blockId))return false;

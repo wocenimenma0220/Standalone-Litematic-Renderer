@@ -177,9 +177,22 @@ public final class JsonRpcServer {
             case "editStates": return this.engine.editStates(MiniJson.asArray(p.get("positions")));
             case "commitEdits": return this.engine.commitEdits(MiniJson.asBool(p.get("rebasePreview"),false));
             case "editPatch": {var selection=MiniJson.asObject(p.get("selection"));return this.engine.editPatch(Path.of(require(p,"directory")),selection==null?null:vector(selection,"min"),selection==null?null:vector(selection,"max"));}
-            case "inspectPosition": {var position=MiniJson.asArray(p.get("position"));if(position==null||position.size()!=3)throw new IllegalArgumentException("无效坐标");return this.engine.inspectPosition(position.stream().mapToInt(v->((Number)v).intValue()).toArray());}
+            case "inspectPosition": {var position=MiniJson.asArray(p.get("position"));if(position==null||position.size()!=3)throw new IllegalArgumentException("无效坐标");return this.engine.inspectPosition(position.stream().mapToInt(v->((Number)v).intValue()).toArray(),MiniJson.asBool(p.get("includeIcons"),true));}
             case "editBlock": return this.engine.editBlock(p);
             case "editRegion": return this.engine.editRegion(p);
+            case "editShape": return this.engine.editShape(p);
+            case "clipboardOp": return this.engine.clipboardOp(p);
+            case "listPlacements": return this.engine.listPlacements();
+            case "composeSchematics": return this.engine.composeSchematics(p);
+            case "movePlacement": return this.engine.movePlacement(p);
+            case "removePlacement": return this.engine.removePlacement(p);
+            case "exportPlacementMeshes": return this.engine.exportPlacementMeshes(Path.of(require(p,"directory")),MiniJson.asArray(p.get("ids")));
+            case "readRegion": {
+                var bounds=MiniJson.asObject(p.get("selection"));
+                double[] min=bounds!=null?vector(bounds,"min"):vector(p,"min");
+                double[] max=bounds!=null?vector(bounds,"max"):vector(p,"max");
+                return this.engine.readRegion(min,max,MiniJson.asInt(p.get("limit"),2048));
+            }
             case "selectionStats": {
                 var bounds=MiniJson.asObject(p.get("selection"));
                 if(bounds==null)throw new IllegalArgumentException("请先设置选区范围");
@@ -196,7 +209,7 @@ public final class JsonRpcServer {
             case "exportEdited": return this.engine.exportEdited(Path.of(require(p,"out")));
             case "searchBlocks": return this.engine.searchBlocks(require(p,"query"),MiniJson.asInt(p.get("offset"),0));
             case "writeBoard": return io.github.litematicrender.schematic.BoardSchematic.write(Path.of(require(p,"out")),MiniJson.asArray(p.get("cells")));
-            case "materials": return this.engine.materials(MiniJson.asBool(p.get("waterAsIce"),false));
+            case "materials": return this.engine.materials(MiniJson.asBool(p.get("waterAsIce"),false),MiniJson.asBool(p.get("includeIcons"),true));
             case "exportMaterials": return this.engine.exportMaterials(Path.of(require(p,"out")),MiniJson.asString(p.get("scope"),"combined"),MiniJson.asBool(p.get("waterAsIce"),false));
             case "skinSettings": return this.engine.skinSettings();
             case "pickBlock": return this.engine.pickBlock(vector(p,"origin"),vector(p,"direction"),MiniJson.asDouble(p.get("maximum"),4096));

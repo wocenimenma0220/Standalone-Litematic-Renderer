@@ -33,6 +33,7 @@ class EngineClient {
         '-Dfile.encoding=UTF-8',
         '-Djava.net.useSystemProxies=true',
         `-Dlitematicrender.home=${this.opts.home}`,
+        ...(Array.isArray(this.opts.extraJvmArgs) ? this.opts.extraJvmArgs : []),
         '-cp',
         this.opts.classpath,
         'io.github.litematicrender.Main',

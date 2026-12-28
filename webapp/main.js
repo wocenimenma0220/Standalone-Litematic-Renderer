@@ -10,13 +10,14 @@ const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { EngineClient } = require('./engine-client');
 const { resolveRuntime } = require('./runtime');
-const { UiSettings, AUTHOR_URL, cleanMappingRules, cleanRecentProjections } = require('./ui-settings');
+const { UiSettings, AUTHOR_URL, cleanMappingRules, cleanRecentProjections, cleanWorkspaces } = require('./ui-settings');
 const { inspectMcFolder } = require('./mc-linkage');
 const { SceneTransfer, INLINE_LIMIT } = require('./scene-transfer');
 const { clearRenderingCache,clearInterruptedCache } = require('./cache-cleanup');
 const {BackgroundExports}=require('./background-exports');
 const schematicFormats=require('./schematic-formats');
 const { AppUpdater } = require('./updater');
+const { LiveBridge } = require('./live-bridge');
 
 
 const APP_HOME = path.resolve(__dirname, '..');
@@ -86,6 +87,61 @@ const backgroundExports=new BackgroundExports({home:APP_HOME,runtime:resolveRunt
 let shutdownPromise = null;
 let shutdownComplete = false;
 let pendingPostQuitLaunch = null;
+let liveBridge = null;
+const pendingBridgeCalls = new Map();
+
+ipcMain.on('bridge:response', (_event, msg) => {
+  if (!msg || !msg.id) return;
+  const entry = pendingBridgeCalls.get(msg.id);
+  if (!entry) return;
+  pendingBridgeCalls.delete(msg.id);
+  clearTimeout(entry.timer);
+  if (msg.ok) entry.resolve(msg.result);
+  else entry.reject(new Error(msg.error || 'Live Bridge 调用失败'));
+});
+
+function callRendererBridge(action, payload = {}, timeoutMs = 90000) {
+  return new Promise((resolve, reject) => {
+    if (!mainWindow || mainWindow.isDestroyed() || !windowDidFinishLoad) {
+      reject(new Error('桌面窗口尚未就绪'));
+      return;
+    }
+    const id = randomUUID();
+    const timer = setTimeout(() => {
+      pendingBridgeCalls.delete(id);
+      reject(new Error('桌面窗口响应超时'));
+    }, timeoutMs);
+    pendingBridgeCalls.set(id, { resolve, reject, timer });
+    mainWindow.webContents.send('bridge:request', { id, action, payload });
+  });
+}
+
+async function captureBridgeViewport(rect, payload = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) throw new Error('桌面窗口不可用');
+  let img;
+  if (rect && rect.width > 4 && rect.height > 4) {
+    img = await mainWindow.webContents.capturePage({
+      x: Math.max(0, Math.round(rect.x)),
+      y: Math.max(0, Math.round(rect.y)),
+      width: Math.max(1, Math.round(rect.width)),
+      height: Math.max(1, Math.round(rect.height)),
+    });
+  } else {
+    img = await mainWindow.webContents.capturePage();
+  }
+  const png = img.toPNG();
+  const sz = img.getSize();
+  const outDir = path.join(APP_HOME, 'renders', 'mcp');
+  await fs.promises.mkdir(outDir, { recursive: true });
+  const targetPath = payload.out && path.isAbsolute(payload.out)
+    ? path.resolve(payload.out)
+    : path.join(outDir, `gui-screenshot-${Date.now()}.png`);
+  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+  await fs.promises.writeFile(targetPath, png);
+  const out = { path: targetPath, width: sz.width, height: sz.height, bytes: png.length };
+  if (payload.includeBase64) out.pngBase64 = png.toString('base64');
+  return out;
+}
 
 const appUpdater = new AppUpdater({
   home: APP_HOME,
@@ -804,6 +860,43 @@ handleEngine('engine:searchBlocks',(client,_event,request)=>client.call('searchB
 handleEngine('engine:editPick',(client,_event,request)=>client.call('editPick',request));
 handleEngine('engine:editBlock',(client,_event,request)=>client.call('editBlock',request));
 handleEngine('engine:editRegion',(client,_event,request)=>client.call('editRegion',request));
+handleEngine('engine:editShape',(client,_event,request)=>client.call('editShape',request));
+handleEngine('engine:clipboardOp',(client,_event,request)=>client.call('clipboardOp',request));
+handleEngine('engine:listPlacements',(client)=>client.call('listPlacements',{}));
+handleEngine('engine:composeSchematics',async(client,_event,request)=>{
+  if(!client.resourcesLoaded)await loadEngineResources(client);
+  requireCurrentEngine(client);
+  const paths=Array.isArray(request?.paths)?request.paths.filter(p=>typeof p==='string'&&schematicFormats.accepts(p)):[];
+  if(!paths.length)throw Error('请选择有效的 '+schematicFormats.label+' 结构文件');
+  const res=await client.call('composeSchematics',{...request,paths});
+  requireCurrentEngine(client);
+  if(res.path)openedSchematic=res.path;
+  return res;
+});
+handleEngine('engine:movePlacement',(client,_event,request)=>client.call('movePlacement',request));
+handleEngine('engine:removePlacement',(client,_event,request)=>client.call('removePlacement',request));
+handleEngine('engine:exportPlacementMeshes',async(client,_event,options={})=>{
+  const dir=path.join(APP_HOME,'renders','.edit','placements');
+  const result=await client.call('exportPlacementMeshes',{directory:dir,ids:Array.isArray(options.ids)?options.ids:undefined});
+  requireCurrentEngine(client);
+  const atlasUnchanged=!!(result.atlasRevision&&options.knownAtlasRevision===result.atlasRevision);
+  const atlasBuf=atlasUnchanged?null:await fs.promises.readFile(result.atlas);
+  const items=await Promise.all((result.placements||[]).map(async(pl)=>{
+    const buf=await fs.promises.readFile(pl.mesh);
+    return {
+      id:pl.id,name:pl.name,path:pl.path,position:pl.position,min:pl.min,max:pl.max,size:pl.size,regionKeys:pl.regionKeys,quads:pl.quads,
+      meshArrayBuffer:buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength),
+    };
+  }));
+  return {
+    atlasRevision:result.atlasRevision,
+    atlasCached:atlasUnchanged,
+    atlasArrayBuffer:atlasBuf?atlasBuf.buffer.slice(atlasBuf.byteOffset,atlasBuf.byteOffset+atlasBuf.byteLength):null,
+    placements:items,
+    allPlacements:result.allPlacements||[],
+  };
+});
+handleEngine('engine:readRegion',(client,_event,request)=>client.call('readRegion',request));
 handleEngine('engine:selectionStats',(client,_event,request)=>client.call('selectionStats',request));
 handleEngine('engine:editStates',(client,_event,positions)=>client.call('editStates',{positions}));
 handleEngine('engine:inspectPosition',(client,_event,position)=>client.call('inspectPosition',{position}));
@@ -1001,6 +1094,109 @@ ipcMain.handle('shell:reveal', (_e, target) => {
   if (target && fs.existsSync(target)) shell.showItemInFolder(target);
 });
 
+const WORKSPACE_SKIP_DIRS = new Set(['node_modules', '.git', '.idea', '__pycache__', 'cache', 'logs', 'runtime', 'bin']);
+async function scanWorkspaceTree(dirPath, depth = 0, budget = { count: 0 }) {
+  const resolved = path.resolve(dirPath);
+  const name = path.basename(resolved) || resolved;
+  const node = { kind: 'dir', name, path: resolved, children: [], truncated: false };
+  if (depth > 5 || budget.count >= 500) { node.truncated = true; return node; }
+  let entries = [];
+  try {
+    entries = await fs.promises.readdir(resolved, { withFileTypes: true });
+  } catch {
+    return node;
+  }
+  entries.sort((a, b) => {
+    if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+  });
+  for (const ent of entries) {
+    if (budget.count >= 500) { node.truncated = true; break; }
+    if (ent.name.startsWith('.') && ent.isDirectory()) continue;
+    const full = path.join(resolved, ent.name);
+    if (ent.isDirectory()) {
+      if (WORKSPACE_SKIP_DIRS.has(ent.name.toLowerCase())) continue;
+      budget.count++;
+      node.children.push(await scanWorkspaceTree(full, depth + 1, budget));
+    } else if (ent.isFile() && schematicFormats.accepts(ent.name)) {
+      budget.count++;
+      let size = 0;
+      try { size = (await fs.promises.stat(full)).size; } catch { }
+      node.children.push({ kind: 'file', name: ent.name, path: full, size });
+    }
+  }
+  return node;
+}
+
+ipcMain.handle('workspace:list', async () => {
+  const settings = await uiSettings.read();
+  return { workspaces: settings.workspaces || [] };
+});
+ipcMain.handle('workspace:add', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: '选择要联动的工作区文件夹',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths.length) return { canceled: true };
+  const dirPath = path.resolve(res.filePaths[0]);
+  const entry = { path: dirPath, name: path.basename(dirPath) || dirPath };
+  const updated = await uiSettings.save(cur => ({
+    workspaces: cleanWorkspaces([entry, ...(cur.workspaces || [])]),
+  }));
+  return { canceled: false, workspace: entry, workspaces: updated.workspaces };
+});
+ipcMain.handle('workspace:remove', async (_event, dirPath) => {
+  if (typeof dirPath !== 'string' || !path.isAbsolute(dirPath)) throw Error('工作区路径无效');
+  const norm = path.resolve(dirPath).toLowerCase();
+  const updated = await uiSettings.save(cur => ({
+    workspaces: cleanWorkspaces((cur.workspaces || []).filter(w => path.resolve(w.path).toLowerCase() !== norm)),
+  }));
+  return { workspaces: updated.workspaces };
+});
+ipcMain.handle('workspace:scan', async (_event, dirPath) => {
+  if (typeof dirPath !== 'string' || !path.isAbsolute(dirPath)) throw Error('工作区路径无效');
+  const resolved = path.resolve(dirPath);
+  const stat = await fs.promises.stat(resolved).catch(() => null);
+  if (!stat?.isDirectory()) return { missing: true, kind: 'dir', name: path.basename(resolved) || resolved, path: resolved, children: [] };
+  return await scanWorkspaceTree(resolved, 0, { count: 0 });
+});
+ipcMain.handle('workspace:importFiles', async (_event, { targetDir, files } = {}) => {
+  if (typeof targetDir !== 'string' || !path.isAbsolute(targetDir)) throw Error('目标工作区文件夹无效');
+  const dir = path.resolve(targetDir);
+  const stat = await fs.promises.stat(dir).catch(() => null);
+  if (!stat?.isDirectory()) throw Error('目标工作区文件夹不存在');
+  const list = Array.isArray(files) ? files : [];
+  const imported = [];
+  for (const raw of list) {
+    if (typeof raw !== 'string' || !path.isAbsolute(raw)) continue;
+    const src = path.resolve(raw);
+    if (!schematicFormats.accepts(src)) continue;
+    const srcStat = await fs.promises.stat(src).catch(() => null);
+    if (!srcStat?.isFile()) continue;
+    const srcParent = path.dirname(src);
+    const sameDir = process.platform === 'win32'
+      ? srcParent.toLowerCase() === dir.toLowerCase()
+      : srcParent === dir;
+    if (sameDir) {
+      imported.push(src);
+      continue;
+    }
+    const parsed = path.parse(src);
+    let dest = path.join(dir, parsed.base);
+    for (let idx = 2; fs.existsSync(dest); idx++) {
+      dest = path.join(dir, `${parsed.name} (${idx})${parsed.ext}`);
+    }
+    await fs.promises.copyFile(src, dest);
+    imported.push(dest);
+  }
+  return { imported };
+});
+ipcMain.handle('workspace:openFolder', async (_event, dirPath) => {
+  if (typeof dirPath === 'string' && fs.existsSync(dirPath)) {
+    await shell.openPath(path.resolve(dirPath));
+  }
+});
+
 ipcMain.handle('updater:status', async () => {
   const settings = await uiSettings.read();
   return { ...appUpdater.snapshot(), ignoredVersion: settings.ignoredUpdateVersion || '' };
@@ -1073,6 +1269,22 @@ if (gotSingleInstanceLock) {
     if (cliFile) startupFile = cliFile;
 
     createWindow();
+    if (process.env.LITEMATIC_DISABLE_LIVE_BRIDGE !== '1') {
+      liveBridge = new LiveBridge({
+        home: APP_HOME,
+        getHealth: async () => ({
+          windowReady: !!mainWindow && !mainWindow.isDestroyed() && windowDidFinishLoad,
+          engineRunning: !!engine?.isRunning(),
+          resourcesLoaded: !!engine?.resourcesLoaded,
+          openedFile: openedSchematic || '',
+        }),
+        dispatchRenderer: callRendererBridge,
+        captureViewport: captureBridgeViewport,
+        focusWindow: focusMainWindow,
+        diagnostic,
+      });
+      liveBridge.start().catch(err => diagnostic('live bridge start failed: ' + (err?.message || err)));
+    }
     try {
       await startEngine();
     } catch (err) {
@@ -1180,6 +1392,7 @@ function requestShutdown(event) {
       }
       gpuGifSpools.clear();
       await backgroundExports.close();
+      if (typeof liveBridge !== 'undefined' && liveBridge) await liveBridge.stop().catch(() => {});
       if(engine)await engine.stop();
       await uiSettings.queue;
       if (cacheDisposition === 'clear') {

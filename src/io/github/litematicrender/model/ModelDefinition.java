@@ -115,8 +115,8 @@ public final class ModelDefinition {
         return false;
     }
 
-    @SuppressWarnings("unchecked")
     /** 兼容旧版字符串贴图引用和 26.x 的对象形式，后者可携带 force_translucent。 */
+    @SuppressWarnings("unchecked")
     private static String textureRefString(Object v) {
         if (v instanceof String s) return s;
         if (v instanceof Map<?, ?> m) {

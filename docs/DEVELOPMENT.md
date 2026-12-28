@@ -43,7 +43,6 @@
 | `render/` | Java 渲染管线、GPU/CPU 后端、LOD 流式、增量缓存、光照及性能基准测试 |
 | `release/` | 版本同步、客户端资源校验、`package.ps1` 产物冒烟及模块校验 |
 | `fixtures/` | 静态回归夹具（如 `tnt-fluid-26.3.json`、`forbidden-city-size.json`） |
-| `research/` | 历史对照基线、旧版引擎快照与采样记录（不参与常规构建） |
 
 ## 打包与发版
 

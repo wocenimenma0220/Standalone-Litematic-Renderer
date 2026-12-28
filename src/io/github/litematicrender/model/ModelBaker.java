@@ -55,6 +55,7 @@ public final class ModelBaker {
     }
     private final Map<String, ModelDefinition> definitions = new ConcurrentHashMap<>();
     private final Map<String, BakedModel> bakedCache = new ConcurrentHashMap<>();
+    private final Map<String, ConcurrentHashMap<io.github.litematicrender.world.BlockState,List<Variant>>> variantCache = new ConcurrentHashMap<>();
 
     private final io.github.litematicrender.world.BlockRegistry registry;
 
@@ -67,7 +68,9 @@ public final class ModelBaker {
     public ModelBaker fork() {
         var worker=new ModelBaker(resources,registry);
         worker.definitions.putAll(definitions);worker.resolvedCache.putAll(resolvedCache);
-        worker.bakedCache.putAll(bakedCache);worker.fontRenderer=fontRenderer;
+        worker.bakedCache.putAll(bakedCache);
+        variantCache.forEach((id,states)->worker.variantCache.put(id,new ConcurrentHashMap<>(states)));
+        worker.fontRenderer=fontRenderer;
         return worker;
     }
 
@@ -113,18 +116,18 @@ public final class ModelBaker {
         Resolved r = this.resolvedCache.get(modelId);
         if (r != null) return r;
 
-        if (this.resolving.contains(modelId)) return null;
-        this.resolving.add(modelId);
+        java.util.Set<String> stack = this.resolving.get();
+        if (!stack.add(modelId)) return null;
         try {
             r = resolveChainInner(modelId);
         } finally {
-            this.resolving.remove(modelId);
+            stack.remove(modelId);
         }
         if (r != null) this.resolvedCache.put(modelId, r);
         return r;
     }
 
-    private final java.util.Set<String> resolving = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<java.util.Set<String>> resolving = ThreadLocal.withInitial(java.util.HashSet::new);
 
     private Resolved resolveChainInner(String modelId) {
         ModelDefinition def = this.definition(modelId);
@@ -196,6 +199,16 @@ public final class ModelBaker {
 
     /** 变体模型选择匹配项，multipart 则累积所有满足条件的部分。 */
     public List<Variant> selectVariants(String blockId, io.github.litematicrender.world.BlockState state) {
+        var states=this.variantCache.computeIfAbsent(blockId,ignored->new ConcurrentHashMap<>());
+        List<Variant> cached = states.get(state);
+        if (cached != null) return cached;
+        List<Variant> selected = selectVariantsUncached(blockId, state);
+        List<Variant> immutable = List.copyOf(selected);
+        List<Variant> prior = states.putIfAbsent(state, immutable);
+        return prior == null ? immutable : prior;
+    }
+
+    private List<Variant> selectVariantsUncached(String blockId, io.github.litematicrender.world.BlockState state) {
         var info = this.registry.get(blockId);
         if (info == null) return List.of();
         Map<String, Object> json = info.definition;
@@ -827,4 +840,3 @@ public final class ModelBaker {
         };
     }
 }
-

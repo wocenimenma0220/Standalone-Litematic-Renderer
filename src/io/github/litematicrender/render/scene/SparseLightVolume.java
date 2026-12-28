@@ -12,6 +12,7 @@ public final class SparseLightVolume implements LightSampler {
     }
     private static final int[][] DIRECTIONS={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
     private static final int[] DELTA={1,-1,256,-256,16,-16};
+    private static final java.util.concurrent.ForkJoinPool LIGHT_POOL=new java.util.concurrent.ForkJoinPool(Math.max(1,Math.min(12,Runtime.getRuntime().availableProcessors())));
     private static final class Chunk {
         final int sx,sy,sz,id;
         BlockState[] cells;
@@ -27,13 +28,14 @@ public final class SparseLightVolume implements LightSampler {
     private static final class ColumnData {
         final int x,z;
         int blocker=-1;
-        TreeMap<Integer,Integer> absorption=new TreeMap<>();
+        TreeMap<Integer,Integer> absorption;
         int top=-1;
         byte[] levels;
         ColumnData(int x,int z){this.x=x;this.z=z;}
         int calculate(int y) {
             if(y<=blocker)return 0;
             int level=15,previous=-1;
+            if(absorption==null)return 15;
             for(var entry:absorption.tailMap(y,true).descendingMap().entrySet()) {
                 if(level<15)level-=previous-entry.getKey()-1;
                 level-=entry.getValue();previous=entry.getKey();
@@ -42,7 +44,7 @@ public final class SparseLightVolume implements LightSampler {
             return Math.max(0,level-(level<15?previous-y:0));
         }
         void freeze() {
-            top=absorption.isEmpty()?-1:absorption.lastKey();
+            top=absorption==null||absorption.isEmpty()?-1:absorption.lastKey();
             // 首个吸收格至少降低一级亮度，再经过 14 格后光照归零。
             if(top>blocker){levels=new byte[15];for(int i=0;i<levels.length;i++)levels[i]=(byte)calculate(top-i);}
             absorption=null;
@@ -58,6 +60,7 @@ public final class SparseLightVolume implements LightSampler {
     private Chunk[] chunkTable=new Chunk[256];
     private final List<Chunk> ids=new ArrayList<>();
     private boolean computed,hasBlockLight;
+    private final ThreadLocal<java.util.IdentityHashMap<BlockState,Integer>> traits=ThreadLocal.withInitial(java.util.IdentityHashMap::new);
     public SparseLightVolume(int sx,int sy,int sz,BlockShape shapes){this(sx,sy,sz,shapes,false);}
     public SparseLightVolume(int sx,int sy,int sz,BlockShape shapes,boolean realLighting){this(sx,sy,sz,shapes,realLighting,null);}
     public SparseLightVolume(int sx,int sy,int sz,BlockShape shapes,boolean realLighting,LightVolume.Cells source){this.sx=sx;this.sy=sy;this.sz=sz;this.shapes=shapes;this.realLighting=realLighting;this.source=source;}
@@ -122,6 +125,15 @@ public final class SparseLightVolume implements LightSampler {
         Chunk created=new Chunk(x,y,z,ids.size());insertChunk(created);return created;
     }
     private static int index(int x,int y,int z){return ((y&15)<<8)|((z&15)<<4)|(x&15);}
+    private int lightTraits(BlockState state) {
+        if(state==null)return 1;
+        var cache=traits.get();Integer packed=cache.get(state);if(packed!=null)return packed;
+        int opacity=LightVolume.skyOpacity(state,shapes),emission=realLighting?LightVolume.realEmission(state):LightVolume.emission(state);
+        int flags=(shapes.lightPermeable(state)?1:0)|((opacity&15)<<1)|((emission&15)<<5);cache.put(state,flags);return flags;
+    }
+    private static int opacity(int packed){return (packed>>>1)&15;}
+    private static int emission(int packed){return (packed>>>5)&15;}
+    private static boolean permeable(int packed){return (packed&1)!=0;}
     private boolean inside(int x,int y,int z){return x>=0&&y>=0&&z>=0&&x<sx&&y<sy&&z<sz;}
     public void put(int x,int y,int z,BlockState state) {
         if(computed)throw new IllegalStateException("lighting already computed");
@@ -145,12 +157,15 @@ public final class SparseLightVolume implements LightSampler {
                 int x=cx+dx,y=cy+dy,z=cz+dz;
                 if(x>=0&&y>=0&&z>=0&&x<=(sx-1)/16&&y<=(sy-1)/16&&z<=(sz-1)/16)create(x,y,z);
             }
-            if(realLighting)for(int local=0;local<4096;local++) {
-                BlockState state=state(chunk,local);int opacity=LightVolume.skyOpacity(state,shapes);
-                if(opacity==0)continue;
-                int x=cx*16+(local&15),y=cy*16+(local>>8),z=cz*16+((local>>4)&15);
-                ColumnData data=getOrCreateColumn(x,z);
-                if(opacity>=15)data.blocker=Math.max(data.blocker,y);else data.absorption.put(y,opacity);
+            if(realLighting)for(int z=0;z<16;z++)for(int x=0;x<16;x++) {
+                int gx=cx*16+x,gz=cz*16+z;ColumnData data=null;
+                for(int y=0;y<16;y++) {
+                    int local=(y<<8)|(z<<4)|x,opacity=opacity(lightTraits(state(chunk,local)));
+                    if(opacity==0)continue;
+                    int gy=cy*16+y;if(data==null)data=getOrCreateColumn(gx,gz);
+                    if(opacity>=15)data.blocker=Math.max(data.blocker,gy);
+                    else {if(data.absorption==null)data.absorption=new TreeMap<>();data.absorption.put(gy,opacity);}
+                }
             }
         }
         int columnCount=0;
@@ -160,15 +175,22 @@ public final class SparseLightVolume implements LightSampler {
         }
         for(Chunk chunk:ids)for(int d=0;d<6;d++)chunk.neighbors[d]=findChunk(chunk.sx+DIRECTIONS[d][0],chunk.sy+DIRECTIONS[d][1],chunk.sz+DIRECTIONS[d][2]);
         for(Chunk chunk:ids)chunk.sky.fill(15);
-        for(Chunk chunk:ids)for(int local=0;local<4096;local++) {
-            if(local==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int x=chunk.sx*16+(local&15),y=chunk.sy*16+(local>>8),z=chunk.sz*16+((local>>4)&15);
-            // 边缘填充不能在不完整区段旁生成额外天空光。
-            if(!inside(x,y,z)){chunk.sky.set(local,0);continue;}
-            BlockState state=state(chunk,local);
-            chunk.sky.set(local,shapes.lightPermeable(state)?(realLighting?direct(x,y,z):15):0);
-            int emission=realLighting?LightVolume.realEmission(state):LightVolume.emission(state);chunk.block.set(local,emission);hasBlockLight|=emission>0;
-        }
+        java.util.concurrent.atomic.AtomicBoolean anyBlockLight=new java.util.concurrent.atomic.AtomicBoolean();
+        LIGHT_POOL.submit(()->ids.parallelStream().forEach(chunk->{
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+            for(int z=0;z<16;z++)for(int x=0;x<16;x++) {
+                int wx=chunk.sx*16+x,wz=chunk.sz*16+z;ColumnData column=realLighting?findColumn(wx,wz):null;
+                for(int y=0;y<16;y++) {
+                    int local=(y<<8)|(z<<4)|x,wy=chunk.sy*16+y;
+                    if(!inside(wx,wy,wz)){chunk.sky.set(local,0);continue;}
+                    int flags=lightTraits(state(chunk,local)),emission=emission(flags);
+                    int direct=column==null?15:column.direct(wy);
+                    chunk.sky.set(local,permeable(flags)?(realLighting?direct:15):0);chunk.block.set(local,emission);
+                    if(emission>0)anyBlockLight.set(true);
+                }
+            }
+        })).join();
+        hasBlockLight=anyBlockLight.get();
         if(realLighting){seedEmptyBorders();parallelPropagation();compact();return;}
 
         propagateBlock();compact();
@@ -202,21 +224,20 @@ public final class SparseLightVolume implements LightSampler {
         return nx>=0&&nz>=0&&nx<sx&&nz<sz?direct(nx,ny,nz)-distance:0;
     }
     private void seedEmptyBorders() {
-        for(Chunk chunk:ids)for(int local=0;local<4096;local++) {
-            if(local==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
-            int lx=local&15,ly=local>>8,lz=(local>>4)&15;
-            if(lx!=0&&lx!=15&&ly!=0&&ly!=15&&lz!=0&&lz!=15)continue;
-            int x=chunk.sx*16+lx,y=chunk.sy*16+ly,z=chunk.sz*16+lz;
-            if(!inside(x,y,z))continue;
-            BlockState state=state(chunk,local);if(!shapes.lightPermeable(state))continue;
-            int opacity=LightVolume.skyOpacity(state,shapes);
-            for(int[] d:DIRECTIONS) {
-                int nx=x+d[0],ny=y+d[1],nz=z+d[2];
-                if(!inside(nx,ny,nz)||findChunk(nx>>4,ny>>4,nz>>4)!=null)continue;
-                int source=emptySky(nx,ny,nz),cost=d[1]==1&&source==15&&opacity==0?0:Math.max(1,opacity);
-                chunk.sky.set(local,Math.max(chunk.sky.get(local),Math.max(0,source-cost)));
+        LIGHT_POOL.submit(()->ids.parallelStream().forEach(chunk->{
+            for(int local=0;local<4096;local++) {
+                if(local==0&&Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
+                int lx=local&15,ly=local>>8,lz=(local>>4)&15;if(lx!=0&&lx!=15&&ly!=0&&ly!=15&&lz!=0&&lz!=15)continue;
+                int x=chunk.sx*16+lx,y=chunk.sy*16+ly,z=chunk.sz*16+lz;if(!inside(x,y,z))continue;
+                int flags=lightTraits(state(chunk,local));if(!permeable(flags))continue;int opacity=opacity(flags);
+                for(int[] d:DIRECTIONS) {
+                    int nx=x+d[0],ny=y+d[1],nz=z+d[2];
+                    if(!inside(nx,ny,nz)||findChunk(nx>>4,ny>>4,nz>>4)!=null)continue;
+                    int source=emptySky(nx,ny,nz),cost=d[1]==1&&source==15&&opacity==0?0:Math.max(1,opacity);
+                    chunk.sky.set(local,Math.max(chunk.sky.get(local),Math.max(0,source-cost)));
+                }
             }
-        }
+        })).join();
     }
     private void propagateReal(boolean skylight) {
         var queue=new LongQueue();var pending=new BitSet[ids.size()];
@@ -236,9 +257,9 @@ public final class SparseLightVolume implements LightSampler {
                 int destination=index(nx,ny,nz);
                 LightPage channel=skylight?target.sky:target.block;
                 if(channel.get(destination)>=(skylight&&d==3&&level==15?15:level-1))continue;
-                BlockState state=state(target,destination);
-                if(!shapes.lightPermeable(state))continue;
-                int opacity=skylight?LightVolume.skyOpacity(state,shapes):LightVolume.blockOpacity(state,shapes);
+                int flags=lightTraits(state(target,destination));
+                if(!permeable(flags))continue;
+                int opacity=opacity(flags);
                 int cost=skylight&&d==3&&level==15&&opacity==0?0:Math.max(1,opacity),value=level-cost;
                 LightPage values=skylight?target.sky:target.block;
                 if(value>values.get(destination)) {

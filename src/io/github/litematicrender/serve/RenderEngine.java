@@ -66,6 +66,7 @@ public final class RenderEngine implements AutoCloseable {
     private LitematicaSchematic schematic;
     private Path schematicPath;
     private io.github.litematicrender.schematic.ProjectionEdits edits;
+    private io.github.litematicrender.schematic.ProjectionEdits.Clipboard editClipboard;
     private Path editWorkingPath;
     private boolean editsDirty;
     private SceneBuilder editBaseBuilder;
@@ -96,15 +97,20 @@ public final class RenderEngine implements AutoCloseable {
 
     private String materialKey;private Map<String,Object> materialReport;
     public synchronized Map<String,Object> materials()throws Exception {
+        return materials(false,true);
+    }
+    public synchronized Map<String,Object> materials(boolean waterAsIce)throws Exception {
+        return materials(waterAsIce,true);
+    }
+    public synchronized Map<String,Object> materials(boolean waterAsIce,boolean includeIcons)throws Exception {
         ensureResources();if(schematic==null)throw new IllegalStateException("请先打开投影");
-        String key=schematicPath+"|"+schematicDigest+"|"+System.identityHashCode(registry)+"|"+versionConfig.fingerprint();
-        if(!key.equals(materialKey)){materialReport=new MaterialList(resources,home).collect(schematic);materialKey=key;}
-        return materialReport;
+        String key=schematicPath+"|"+schematicDigest+"|"+editRevision+"|"+System.identityHashCode(registry)+"|"+versionConfig.fingerprint()+"|"+includeIcons;
+        if(!key.equals(materialKey)){materialReport=new MaterialList(resources,home).collect(schematic,includeIcons);materialKey=key;}
+        return waterAsIce?MaterialList.waterAsIce(materialReport):materialReport;
     }
     public synchronized Map<String,Object> exportMaterials(Path output,String scope)throws Exception {
         return exportMaterials(output,scope,false);
     }
-    public synchronized Map<String,Object> materials(boolean waterAsIce)throws Exception {return waterAsIce?MaterialList.waterAsIce(materials()):materials();}
     public synchronized Map<String,Object> exportMaterials(Path output,String scope,boolean waterAsIce)throws Exception {
         var report=materials(waterAsIce);var files=new ArrayList<String>();
         if(scope.equals("separate")){
@@ -175,22 +181,36 @@ public final class RenderEngine implements AutoCloseable {
         for(int axis=0;axis<3;axis++)if(limits[0][axis]>=limits[1][axis])throw new IllegalArgumentException("无效渲染选区");
         for(var position:positions){int[] p={position.x(),position.y(),position.z()};for(int axis=0;axis<3;axis++)if(p[axis]<limits[0][axis]||p[axis]>=limits[1][axis])throw new IllegalArgumentException("联动修改超出当前渲染选区，请扩大范围后再操作。");}
     }
-    public synchronized Map<String,Object> editBlock(Map<String,Object> request)throws Exception {
+    private Path resolveEditWorkingPath(){
+        String custom=System.getProperty("litematicrender.editDir","").trim();
+        Path dir=custom.isEmpty()?home.resolve("renders/.edit"):Path.of(custom);
+        return dir.resolve("current.litematic").toAbsolutePath().normalize();
+    }
+    private void ensureEdits()throws Exception{
         if(schematic==null)throw new IllegalStateException("请先打开投影");
-        if(edits==null){edits=new io.github.litematicrender.schematic.ProjectionEdits(schematicPath);editWorkingPath=home.resolve("renders/.edit/current.litematic").toAbsolutePath().normalize();}
+        if(edits==null){edits=new io.github.litematicrender.schematic.ProjectionEdits(schematicPath);editWorkingPath=resolveEditWorkingPath();}
         if(!editsDirty){var base=streamBuilder!=null?streamBuilder:sceneBuilder;if(base!=null)editBaseBuilder=base;}
+    }
+    private void applyMutatedSchematic()throws Exception{
+        schematic=io.github.litematicrender.schematic.LitematicaSchematic.fromData(edits.data());
+        schematic.materialize(registry,this.versionConfig);
+        editsDirty=true;editRevision++;materialKey=null;inspector=null;
+        scene=null;sceneKey=null;selectedScene=null;selectedSceneKey=null;pickedScene=null;picker=null;
+    }
+    public synchronized Map<String,Object> editBlock(Map<String,Object> request)throws Exception {
+        ensureEdits();
         var checkpoint=edits.checkpoint();var previous=schematic;
         try{
             String action=io.github.litematicrender.util.MiniJson.asString(request.get("action"),"set");boolean changed=false;
             if(action.equals("undo"))changed=edits.undo();else if(action.equals("redo"))changed=edits.redo();else if(action.equals("set")){
-                var changes=io.github.litematicrender.util.MiniJson.asArray(request.get("changes"));if(changes==null)changes=List.of(request);if(changes.size()>16)throw new IllegalArgumentException("一次修改方块过多");
+                var changes=io.github.litematicrender.util.MiniJson.asArray(request.get("changes"));if(changes==null)changes=List.of(request);if(changes.size()>64)throw new IllegalArgumentException("一次修改方块过多（单次最多 64 格）");
                 var requested=new LinkedHashMap<io.github.litematicrender.world.Vec3i,io.github.litematicrender.nbt.NbtCompound>();
                 for(Object raw:changes){var change=io.github.litematicrender.util.MiniJson.asObject(raw);if(change==null)throw new IllegalArgumentException("无效修改");int[] p=editPosition(change.get("position"));requested.put(new io.github.litematicrender.world.Vec3i(p[0],p[1],p[2]),editValue(change));}
                 var planned=io.github.litematicrender.schematic.PistonEdits.plan(edits,requested);checkEditSelection(request.get("selection"),planned.keySet());
                 for(var entry:planned.entrySet()){var p=entry.getKey();changed|=edits.set(new int[]{p.x(),p.y(),p.z()},entry.getValue());}edits.squash(checkpoint,changed);
             }else throw new IllegalArgumentException("未知编辑操作");
             var result=new LinkedHashMap<String,Object>(edits.status());result.put("changed",changed);result.put("path",schematicPath.toAbsolutePath().toString());
-            if(changed){schematic=io.github.litematicrender.schematic.LitematicaSchematic.fromData(edits.data());schematic.materialize(registry,this.versionConfig);editsDirty=true;editRevision++;materialKey=null;inspector=null;result.put("revision",editRevision);result.put("info",editInfo());}
+            if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
             return result;
         }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
     }
@@ -200,7 +220,7 @@ public final class RenderEngine implements AutoCloseable {
     }
     public synchronized Map<String,Object> commitEdits(boolean rebasePreview)throws Exception {
         if(!editsDirty)return Map.of("changed",false,"path",schematicPath==null?"":schematicPath.toAbsolutePath().toString());
-        edits.write(editWorkingPath);var info=open(editWorkingPath);editsDirty=false;if(rebasePreview)edits.clearPreview();editAtlasImage=null;var result=new LinkedHashMap<String,Object>();result.put("changed",true);result.put("path",editWorkingPath.toString());result.put("info",info);return result;
+        edits.write(editWorkingPath);var info=open(editWorkingPath);editsDirty=false;if(rebasePreview)edits.clearPreview();editAtlasImage=null;var result=new LinkedHashMap<String,Object>();result.put("changed",true);result.put("path",editWorkingPath.toString());result.put("info",info);if(edits!=null)result.put("placements",edits.placementsSummary());return result;
     }
     public synchronized Map<String,Object> editStates(List<Object> positions){
         var result=new ArrayList<Map<String,Object>>();if(positions==null||positions.size()>64)throw new IllegalArgumentException("无效坐标列表");
@@ -209,9 +229,7 @@ public final class RenderEngine implements AutoCloseable {
     private io.github.litematicrender.world.BlockState stateAt(int[] p){var regions=new ArrayList<>(schematic.regions().values());for(int i=regions.size()-1;i>=0;i--){var r=regions.get(i);var o=r.blockOrigin();int x=p[0]-o.x(),y=p[1]-o.y(),z=p[2]-o.z();if(x>=0&&y>=0&&z>=0&&x<r.blocks.sizeX&&y<r.blocks.sizeY&&z<r.blocks.sizeZ)return r.blocks.get(x,y,z);}return io.github.litematicrender.world.BlockState.air();}
     private Map<String,String> statePropertiesAt(int[] p){var regions=new ArrayList<>(schematic.regions().values());for(int i=regions.size()-1;i>=0;i--){var r=regions.get(i);var o=r.blockOrigin();int x=p[0]-o.x(),y=p[1]-o.y(),z=p[2]-o.z();if(x>=0&&y>=0&&z>=0&&x<r.blocks.sizeX&&y<r.blocks.sizeY&&z<r.blocks.sizeZ)return r.storedProperties(x,y,z);}return Map.of();}
     public synchronized Map<String,Object> editRegion(Map<String,Object> request)throws Exception {
-        if(schematic==null)throw new IllegalStateException("请先打开投影");
-        if(edits==null){edits=new io.github.litematicrender.schematic.ProjectionEdits(schematicPath);editWorkingPath=home.resolve("renders/.edit/current.litematic").toAbsolutePath().normalize();}
-        if(!editsDirty){var base=streamBuilder!=null?streamBuilder:sceneBuilder;if(base!=null)editBaseBuilder=base;}
+        ensureEdits();
         var bounds=io.github.litematicrender.util.MiniJson.asObject(request.get("selection"));
         if(bounds==null)throw new IllegalArgumentException("请先设置选区范围");
         var minRaw=io.github.litematicrender.util.MiniJson.asArray(bounds.get("min"));var maxRaw=io.github.litematicrender.util.MiniJson.asArray(bounds.get("max"));
@@ -236,9 +254,383 @@ public final class RenderEngine implements AutoCloseable {
             boolean changed=count>0;
             var result=new LinkedHashMap<String,Object>(edits.status());
             result.put("changed",changed);result.put("count",count);result.put("path",schematicPath.toAbsolutePath().toString());
-            if(changed){schematic=io.github.litematicrender.schematic.LitematicaSchematic.fromData(edits.data());schematic.materialize(registry,this.versionConfig);editsDirty=true;editRevision++;materialKey=null;inspector=null;result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
+            if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
             return result;
         }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+    }
+
+    /** 创世神扩展批量放置与删除指令：walls/faces/hollow/clear/overlay/center/line/cyl/hcyl/sphere/hsphere/stack/move/removenear。 */
+    public synchronized Map<String,Object> editShape(Map<String,Object> request)throws Exception {
+        ensureEdits();
+        String action=io.github.litematicrender.util.MiniJson.asString(request.get("action"),"").trim().toLowerCase(java.util.Locale.ROOT);
+        if(action.isEmpty())throw new IllegalArgumentException("缺少批量编辑操作类型");
+        var checkpoint=edits.checkpoint();var previous=schematic;
+        try{
+            int count=0;
+            var airNbt=new io.github.litematicrender.nbt.NbtCompound().putString("Name","minecraft:air");
+            if(action.equals("clear")||action.equals("remove")){
+                int[][] mm=selectionIntBounds(request.get("selection"));
+                String from=io.github.litematicrender.util.MiniJson.asString(request.get("from"),null);
+                java.util.function.Predicate<String> filter=null;
+                if(from!=null&&!from.isBlank()){
+                    String norm=from.trim().toLowerCase(java.util.Locale.ROOT);if(!norm.contains(":"))norm="minecraft:"+norm;
+                    final String matchId=norm;filter=id->id.equals(matchId);
+                }
+                count=edits.fillRegion(mm[0],mm[1],airNbt,filter);
+            }else if(action.equals("removenear")){
+                int[] c=editPosition(request.get("center"));
+                int r=Math.max(1,Math.min(64,io.github.litematicrender.util.MiniJson.asInt(request.get("radius"),10)));
+                String from=io.github.litematicrender.util.MiniJson.asString(request.get("from"),null);
+                String matchId=null;
+                if(from!=null&&!from.isBlank()){matchId=from.trim().toLowerCase(java.util.Locale.ROOT);if(!matchId.contains(":"))matchId="minecraft:"+matchId;}
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                double r2=(double)r*r;
+                for(int y=c[1]-r;y<=c[1]+r;y++)for(int z=c[2]-r;z<=c[2]+r;z++)for(int x=c[0]-r;x<=c[0]+r;x++){
+                    double dx=x-c[0],dy=y-c[1],dz=z-c[2];if(dx*dx+dy*dy+dz*dz>r2)continue;
+                    var st=stateAt(new int[]{x,y,z});if(st.isAir())continue;
+                    if(matchId!=null&&!st.blockId.equals(matchId))continue;
+                    writes.put(new Vec3i(x,y,z),airNbt);
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("walls")||action.equals("faces")||action.equals("outline")){
+                int[][] mm=selectionIntBounds(request.get("selection"));int[] min=mm[0],max=mm[1];
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                boolean includeCaps=!action.equals("walls");
+                long vol=(long)(max[0]-min[0])*(max[1]-min[1])*(max[2]-min[2]);if(vol>4_000_000L)throw new IllegalArgumentException("选区范围过大");
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                for(int y=min[1];y<max[1];y++)for(int z=min[2];z<max[2];z++)for(int x=min[0];x<max[0];x++){
+                    boolean wall=x==min[0]||x==max[0]-1||z==min[2]||z==max[2]-1;
+                    boolean cap=includeCaps&&(y==min[1]||y==max[1]-1);
+                    if(wall||cap)writes.put(new Vec3i(x,y,z),targetVal);
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("hollow")){
+                int[][] mm=selectionIntBounds(request.get("selection"));int[] min=mm[0],max=mm[1];
+                int t=Math.max(1,Math.min(16,io.github.litematicrender.util.MiniJson.asInt(request.get("thickness"),1)));
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));
+                var fillVal=targetObj!=null?editValue(targetObj):airNbt;
+                int[] inMin={min[0]+t,min[1]+t,min[2]+t},inMax={max[0]-t,max[1]-t,max[2]-t};
+                if(inMin[0]<inMax[0]&&inMin[1]<inMax[1]&&inMin[2]<inMax[2]){
+                    count=edits.fillRegion(inMin,inMax,fillVal,null);
+                }
+            }else if(action.equals("overlay")){
+                int[][] mm=selectionIntBounds(request.get("selection"));int[] min=mm[0],max=mm[1];
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                long area=(long)(max[0]-min[0])*(max[2]-min[2]);if(area>250_000L)throw new IllegalArgumentException("选区水平面积过大（上限 250,000 格）");
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                for(int z=min[2];z<max[2];z++)for(int x=min[0];x<max[0];x++){
+                    for(int y=max[1]-1;y>=min[1];y--){
+                        var st=stateAt(new int[]{x,y,z});
+                        if(!st.isAir()){
+                            if(stateAt(new int[]{x,y+1,z}).isAir())writes.put(new Vec3i(x,y+1,z),targetVal);
+                            break;
+                        }
+                    }
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("center")){
+                int[][] mm=selectionIntBounds(request.get("selection"));int[] min=mm[0],max=mm[1];
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                int x0=(min[0]+max[0]-1)/2,x1=(min[0]+max[0])/2;
+                int y0=(min[1]+max[1]-1)/2,y1=(min[1]+max[1])/2;
+                int z0=(min[2]+max[2]-1)/2,z1=(min[2]+max[2])/2;
+                for(int y=y0;y<=y1;y++)for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)writes.put(new Vec3i(x,y,z),targetVal);
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("line")){
+                int[] p1=editPosition(request.get("fromPos")),p2=editPosition(request.get("toPos"));
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                int dx=Math.abs(p2[0]-p1[0]),dy=Math.abs(p2[1]-p1[1]),dz=Math.abs(p2[2]-p1[2]);
+                int steps=Math.max(dx,Math.max(dy,dz));if(steps>16384)throw new IllegalArgumentException("线段过长（上限 16384 格）");
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                for(int i=0;i<=steps;i++){
+                    double t=steps==0?0:(double)i/steps;
+                    int x=(int)Math.round(p1[0]+(p2[0]-p1[0])*t),y=(int)Math.round(p1[1]+(p2[1]-p1[1])*t),z=(int)Math.round(p1[2]+(p2[2]-p1[2])*t);
+                    writes.put(new Vec3i(x,y,z),targetVal);
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("cyl")||action.equals("hcyl")){
+                int[] c=editPosition(request.get("center"));
+                double r=Math.max(0.5,Math.min(64.0,io.github.litematicrender.util.MiniJson.asDouble(request.get("radius"),3)));
+                int h=Math.max(1,Math.min(128,io.github.litematicrender.util.MiniJson.asInt(request.get("height"),1)));
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                boolean hollow=action.equals("hcyl");
+                int ri=(int)Math.ceil(r);double rOut=(r+0.5)*(r+0.5),rIn=Math.max(0,r-0.5)*Math.max(0,r-0.5);
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                for(int dy=0;dy<h;dy++)for(int dz=-ri;dz<=ri;dz++)for(int dx=-ri;dx<=ri;dx++){
+                    double d2=(double)dx*dx+(double)dz*dz;
+                    if(d2<=rOut&&(!hollow||d2>=rIn))writes.put(new Vec3i(c[0]+dx,c[1]+dy,c[2]+dz),targetVal);
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("sphere")||action.equals("hsphere")){
+                int[] c=editPosition(request.get("center"));
+                double r=Math.max(0.5,Math.min(48.0,io.github.litematicrender.util.MiniJson.asDouble(request.get("radius"),3)));
+                var targetObj=io.github.litematicrender.util.MiniJson.asObject(request.get("target"));if(targetObj==null)throw new IllegalArgumentException("请指定目标方块");
+                var targetVal=editValue(targetObj);
+                boolean hollow=action.equals("hsphere");
+                int ri=(int)Math.ceil(r);double rOut=(r+0.5)*(r+0.5),rIn=Math.max(0,r-0.5)*Math.max(0,r-0.5);
+                var writes=new LinkedHashMap<Vec3i,io.github.litematicrender.nbt.NbtCompound>();
+                for(int dy=-ri;dy<=ri;dy++)for(int dz=-ri;dz<=ri;dz++)for(int dx=-ri;dx<=ri;dx++){
+                    double d2=(double)dx*dx+(double)dy*dy+(double)dz*dz;
+                    if(d2<=rOut&&(!hollow||d2>=rIn))writes.put(new Vec3i(c[0]+dx,c[1]+dy,c[2]+dz),targetVal);
+                }
+                count=edits.applySparseEdits(writes,null);
+            }else if(action.equals("stack")){
+                int[][] mm=selectionIntBounds(request.get("selection"));
+                int[] dir=editPosition(request.get("direction"));
+                int n=io.github.litematicrender.util.MiniJson.asInt(request.get("count"),1);
+                count=edits.stackRegion(mm[0],mm[1],dir,n);
+            }else if(action.equals("move")){
+                int[][] mm=selectionIntBounds(request.get("selection"));
+                int[] offset=editPosition(request.get("offset"));
+                var fillObj=io.github.litematicrender.util.MiniJson.asObject(request.get("fill"));
+                count=edits.moveRegion(mm[0],mm[1],offset,fillObj!=null?editValue(fillObj):airNbt);
+            }else throw new IllegalArgumentException("未知的批量形状编辑指令："+action);
+            boolean changed=count>0;
+            var result=new LinkedHashMap<String,Object>(edits.status());
+            result.put("changed",changed);result.put("count",count);result.put("path",schematicPath.toAbsolutePath().toString());
+            if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
+            return result;
+        }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+    }
+
+    public synchronized Map<String,Object> clipboardOp(Map<String,Object> request)throws Exception {
+        ensureEdits();
+        String action=io.github.litematicrender.util.MiniJson.asString(request.get("action"),"").trim().toLowerCase(java.util.Locale.ROOT);
+        if(action.equals("copy")||action.equals("cut")){
+            int[][] mm=selectionIntBounds(request.get("selection"));
+            var clip=edits.copyRegion(mm[0],mm[1]);
+            editClipboard=clip;
+            var result=new LinkedHashMap<String,Object>(edits.status());
+            result.put("copied",clip.blocks().size());
+            result.put("size",List.of(clip.size()[0],clip.size()[1],clip.size()[2]));
+            result.put("changed",false);
+            if(action.equals("cut")){
+                var checkpoint=edits.checkpoint();var previous=schematic;
+                try{
+                    int cleared=edits.fillRegion(mm[0],mm[1],new io.github.litematicrender.nbt.NbtCompound().putString("Name","minecraft:air"),null);
+                    boolean changed=cleared>0;
+                    result.putAll(edits.status());result.put("changed",changed);result.put("count",cleared);
+                    if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
+                }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+            }
+            return result;
+        }else if(action.equals("paste")){
+            int[] origin=editPosition(request.get("origin"));
+            boolean pasteAir=io.github.litematicrender.util.MiniJson.asBool(request.get("pasteAir"),false);
+            var checkpoint=edits.checkpoint();var previous=schematic;
+            try{
+                int count=edits.pasteClipboard(origin,editClipboard,pasteAir);
+                boolean changed=count>0;
+                var result=new LinkedHashMap<String,Object>(edits.status());
+                result.put("changed",changed);result.put("count",count);result.put("path",schematicPath.toAbsolutePath().toString());
+                if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());result.put("rebuildRequired",edits.requiresRebuild());}
+                return result;
+            }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+        }
+        throw new IllegalArgumentException("未知剪贴板操作："+action);
+    }
+
+    private static int[][] selectionIntBounds(Object raw){
+        var bounds=io.github.litematicrender.util.MiniJson.asObject(raw);if(bounds==null)throw new IllegalArgumentException("请先设置选区范围");
+        var minRaw=io.github.litematicrender.util.MiniJson.asArray(bounds.get("min"));var maxRaw=io.github.litematicrender.util.MiniJson.asArray(bounds.get("max"));
+        if(minRaw==null||maxRaw==null||minRaw.size()!=3||maxRaw.size()!=3)throw new IllegalArgumentException("无效的选区范围");
+        int[] min=new int[3],max=new int[3];
+        for(int i=0;i<3;i++){min[i]=((Number)minRaw.get(i)).intValue();max[i]=((Number)maxRaw.get(i)).intValue();if(min[i]>=max[i])throw new IllegalArgumentException("无效的选区范围");}
+        return new int[][]{min,max};
+    }
+
+    public synchronized Map<String,Object> listPlacements()throws Exception {
+        if(schematic==null)throw new IllegalStateException("请先打开投影");
+        if(edits!=null)return Map.of("placements",edits.placementsSummary());
+        int[] lo={Integer.MAX_VALUE,Integer.MAX_VALUE,Integer.MAX_VALUE},hi={Integer.MIN_VALUE,Integer.MIN_VALUE,Integer.MIN_VALUE};
+        var keys=new ArrayList<String>();
+        for(var entry:schematic.regions().entrySet()){
+            keys.add(entry.getKey());
+            var r=entry.getValue();var o=r.blockOrigin();
+            lo[0]=Math.min(lo[0],o.x());lo[1]=Math.min(lo[1],o.y());lo[2]=Math.min(lo[2],o.z());
+            hi[0]=Math.max(hi[0],o.x()+r.blocks.sizeX);hi[1]=Math.max(hi[1],o.y()+r.blocks.sizeY);hi[2]=Math.max(hi[2],o.z()+r.blocks.sizeZ);
+        }
+        if(keys.isEmpty())return Map.of("placements",List.of());
+        var item=new LinkedHashMap<String,Object>();
+        String displayName=schematic.metadata().name;
+        if((displayName==null||displayName.isBlank()||"?".equals(displayName)||"unnamed".equalsIgnoreCase(displayName.trim()))&&schematicPath!=null&&schematicPath.getFileName()!=null){
+            String fn=schematicPath.getFileName().toString();int dot=fn.lastIndexOf('.');displayName=dot>0?fn.substring(0,dot):fn;
+        }
+        item.put("id","p1");item.put("name",displayName);item.put("path",schematicPath!=null?schematicPath.toAbsolutePath().toString():"");
+        item.put("position",List.of(lo[0],lo[1],lo[2]));item.put("min",List.of(lo[0],lo[1],lo[2]));item.put("max",List.of(hi[0],hi[1],hi[2]));
+        item.put("size",List.of(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]));item.put("regionKeys",keys);
+        return Map.of("placements",List.of(item));
+    }
+
+    public synchronized Map<String,Object> composeSchematics(Map<String,Object> request)throws Exception {
+        ensureResources();
+        var rawPaths=io.github.litematicrender.util.MiniJson.asArray(request.get("paths"));
+        if(rawPaths==null||rawPaths.isEmpty())throw new IllegalArgumentException("请提供至少一个投影文件路径");
+        var files=new ArrayList<Path>();
+        for(Object o:rawPaths){if(o instanceof String s&&!s.isBlank())files.add(Path.of(s.trim()));}
+        if(files.isEmpty())throw new IllegalArgumentException("投影文件路径列表为空");
+        var rawPositions=io.github.litematicrender.util.MiniJson.asArray(request.get("positions"));
+        List<int[]> positions=null;
+        if(rawPositions!=null){
+            positions=new ArrayList<>(rawPositions.size());
+            for(Object o:rawPositions)positions.add(o==null?null:editPosition(o));
+        }
+        if(schematic==null){
+            open(files.get(0));
+            if(files.size()==1){
+                ensureEdits();
+                if(positions!=null&&!positions.isEmpty()&&positions.get(0)!=null){
+                    edits.movePlacement("p1",positions.get(0));
+                    applyMutatedSchematic();
+                }
+                var out=new LinkedHashMap<String,Object>(edits.status());
+                out.put("changed",true);out.put("rebuildRequired",true);out.put("info",editInfo());out.put("revision",editRevision);
+                return out;
+            }
+            files=new ArrayList<>(files.subList(1,files.size()));
+            if(positions!=null&&!positions.isEmpty())positions=new ArrayList<>(positions.subList(1,positions.size()));
+        }
+        ensureEdits();
+        var checkpoint=edits.checkpoint();var previous=schematic;
+        try{
+            var list=edits.composeSchematics(files,positions);
+            applyMutatedSchematic();
+            var result=new LinkedHashMap<String,Object>(edits.status());
+            result.put("changed",true);result.put("rebuildRequired",true);result.put("revision",editRevision);
+            result.put("info",editInfo());result.put("placements",list);result.put("path",schematicPath.toAbsolutePath().toString());
+            return result;
+        }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+    }
+
+    public synchronized Map<String,Object> movePlacement(Map<String,Object> request)throws Exception {
+        ensureEdits();
+        String id=io.github.litematicrender.util.MiniJson.asString(request.get("id"),"");
+        int[] target=editPosition(request.get("position"));
+        var checkpoint=edits.checkpoint();var previous=schematic;
+        try{
+            var pl=edits.findPlacement(id);
+            int[] delta=edits.movePlacementWithDelta(id,target);
+            boolean changed=delta!=null;
+            var result=new LinkedHashMap<String,Object>(edits.status());
+            result.put("changed",changed);result.put("rebuildRequired",false);result.put("lightweight",true);
+            if(changed){
+                // 直接原地平移内存中的 Region 坐标与包围盒，不重新解包调色板、不重算光照与网格。
+                if(pl!=null){
+                    for(String key:pl.regionKeys()){
+                        var region=schematic.regions().get(key);
+                        if(region!=null)region.position=new Vec3i(region.position.x()+delta[0],region.position.y()+delta[1],region.position.z()+delta[2]);
+                    }
+                    int[] lo={Integer.MAX_VALUE,Integer.MAX_VALUE,Integer.MAX_VALUE},hi={Integer.MIN_VALUE,Integer.MIN_VALUE,Integer.MIN_VALUE};
+                    for(var r:schematic.regions().values()){
+                        var o=r.blockOrigin();
+                        lo[0]=Math.min(lo[0],o.x());lo[1]=Math.min(lo[1],o.y());lo[2]=Math.min(lo[2],o.z());
+                        hi[0]=Math.max(hi[0],o.x()+r.blocks.sizeX-1);hi[1]=Math.max(hi[1],o.y()+r.blocks.sizeY-1);hi[2]=Math.max(hi[2],o.z()+r.blocks.sizeZ-1);
+                    }
+                    if(lo[0]!=Integer.MAX_VALUE)schematic.metadata().enclosingSize=new Vec3i(hi[0]-lo[0]+1,hi[1]-lo[1]+1,hi[2]-lo[2]+1);
+                }else{
+                    applyMutatedSchematic();
+                }
+                editsDirty=true;editRevision++;materialKey=null;inspector=null;
+                scene=null;sceneKey=null;selectedScene=null;selectedSceneKey=null;pickedScene=null;picker=null;
+                result.put("revision",editRevision);result.put("info",editInfo());
+            }
+            return result;
+        }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+    }
+
+    /** 按独立投影导出各自无光照网格（供 GPU 端实时矩阵平移，调整坐标时零重算）。 */
+    public synchronized Map<String,Object> exportPlacementMeshes(Path directory,List<Object> requestedIds)throws Exception {
+        ensureResources();
+        ensureEdits();
+        Files.createDirectories(directory);
+        var filter=new java.util.HashSet<String>();
+        if(requestedIds!=null)for(Object o:requestedIds)if(o instanceof String s&&!s.isBlank())filter.add(s);
+        var shapes=editBaseBuilder!=null?editBaseBuilder.shapes():null;
+        var summaryList=edits.placementsSummary();
+        var exported=new ArrayList<Map<String,Object>>();
+        for(var plMap:summaryList){
+            String id=String.valueOf(plMap.get("id"));
+            if(!filter.isEmpty()&&!filter.contains(id))continue;
+            var pl=edits.findPlacement(id);
+            if(pl==null)continue;
+            var builder=new SceneBuilder(registry,baker,colormaps,atlas,shapes).lightingEnabled(false).realLighting(false);
+            for(String key:pl.regionKeys()){
+                var region=schematic.regions().get(key);
+                if(region==null)continue;
+                var o=region.blockOrigin();
+                builder.addRegion(region,new int[]{o.x(),o.y(),o.z()});
+            }
+            var mesh=builder.build();
+            Path meshFile=directory.resolve("placement-"+id.replaceAll("[^a-zA-Z0-9_-]","_")+".bin");
+            MeshExporter.write(mesh,atlas,meshFile);
+            var item=new LinkedHashMap<String,Object>(plMap);
+            item.put("mesh",meshFile.toAbsolutePath().toString());
+            item.put("quads",mesh.quadCount);
+            exported.add(item);
+        }
+        Path atlasFile=directory.resolve("atlas.png");
+        if(editAtlasImage!=atlas.stitched||editAtlasTick!=atlas.bakedTick()||!atlasFile.equals(editAtlasPath)||!Files.isRegularFile(atlasFile)){
+            atlas.stitched.writePng(atlasFile);editAtlasImage=atlas.stitched;editAtlasTick=atlas.bakedTick();editAtlasPath=atlasFile;
+        }
+        var out=new LinkedHashMap<String,Object>();
+        out.put("atlas",atlasFile.toAbsolutePath().toString());
+        out.put("atlasRevision",atlas.bakedTick()+"|"+System.identityHashCode(atlas.stitched));
+        out.put("placements",exported);
+        out.put("allPlacements",summaryList);
+        return out;
+    }
+
+    public synchronized Map<String,Object> removePlacement(Map<String,Object> request)throws Exception {
+        ensureEdits();
+        String id=io.github.litematicrender.util.MiniJson.asString(request.get("id"),"");
+        var checkpoint=edits.checkpoint();var previous=schematic;
+        try{
+            boolean changed=edits.removePlacement(id);
+            var result=new LinkedHashMap<String,Object>(edits.status());
+            result.put("changed",changed);result.put("rebuildRequired",changed);
+            if(changed){applyMutatedSchematic();result.put("revision",editRevision);result.put("info",editInfo());}
+            return result;
+        }catch(Exception error){edits.restore(checkpoint);schematic=previous;throw error;}
+    }
+
+    /** 读取指定三维范围 [min, max) 内的稀疏非空气方块（面向 MCP 结构理解）。 */
+    public synchronized Map<String,Object> readRegion(double[] minimum,double[] maximum,int limit)throws Exception {
+        if(schematic==null)throw new IllegalStateException("请先打开投影");
+        if(minimum==null||maximum==null||minimum.length!=3||maximum.length!=3)throw new IllegalArgumentException("请提供有效的范围 min 与 max");
+        int[] min={(int)Math.floor(minimum[0]),(int)Math.floor(minimum[1]),(int)Math.floor(minimum[2])};
+        int[] max={(int)Math.ceil(maximum[0]),(int)Math.ceil(maximum[1]),(int)Math.ceil(maximum[2])};
+        for(int i=0;i<3;i++)if(min[i]>=max[i])throw new IllegalArgumentException("无效的范围坐标");
+        long volume=(long)(max[0]-min[0])*(max[1]-min[1])*(max[2]-min[2]);
+        if(volume>4_000_000L)throw new IllegalArgumentException("读取范围过大（上限 4,000,000 格）");
+        int cap=Math.max(1,Math.min(8192,limit<=0?2048:limit));
+        long totalNonAir=0;
+        var blocks=new ArrayList<Map<String,Object>>(Math.min(cap,256));
+        for(var region:schematic.regions().values()){
+            var o=region.blockOrigin();
+            int x0=Math.max(0,min[0]-o.x()),y0=Math.max(0,min[1]-o.y()),z0=Math.max(0,min[2]-o.z());
+            int x1=Math.min(region.blocks.sizeX,max[0]-o.x()),y1=Math.min(region.blocks.sizeY,max[1]-o.y()),z1=Math.min(region.blocks.sizeZ,max[2]-o.z());
+            if(x0>=x1||y0>=y1||z0>=z1)continue;
+            for(int y=y0;y<y1;y++)for(int z=z0;z<z1;z++)for(int x=x0;x<x1;x++){
+                var b=region.blocks.get(x,y,z);
+                if(b.isAir())continue;
+                totalNonAir++;
+                if(blocks.size()<cap){
+                    var entry=new LinkedHashMap<String,Object>();
+                    entry.put("position",List.of(o.x()+x,o.y()+y,o.z()+z));
+                    entry.put("id",b.blockId);
+                    var props=region.storedProperties(x,y,z);
+                    if(!props.isEmpty())entry.put("states",props);
+                    blocks.add(entry);
+                }
+            }
+        }
+        return Map.of("min",List.of(min[0],min[1],min[2]),"max",List.of(max[0],max[1],max[2]),"volume",volume,"totalNonAir",totalNonAir,"returned",blocks.size(),"truncated",totalNonAir>blocks.size(),"blocks",blocks);
     }
     public synchronized Map<String,Object> selectionStats(double[] minimum,double[] maximum,String query)throws Exception {
         ensureResources();if(schematic==null)throw new IllegalStateException("请先打开投影");
@@ -282,7 +674,8 @@ public final class RenderEngine implements AutoCloseable {
         }
         return result;
     }
-    public synchronized Map<String,Object> inspectPosition(int[] position){return new BlockInspector(schematic,resources).inspectPosition(position[0],position[1],position[2]);}
+    public synchronized Map<String,Object> inspectPosition(int[] position){return inspectPosition(position,true);}
+    public synchronized Map<String,Object> inspectPosition(int[] position,boolean includeIcons){return new BlockInspector(schematic,resources,includeIcons).inspectPosition(position[0],position[1],position[2]);}
     public synchronized Map<String,Object> exportEdited(Path output)throws Exception{
         if(schematic==null)throw new IllegalStateException("请先打开投影");
         var session=edits!=null?edits:new io.github.litematicrender.schematic.ProjectionEdits(schematicPath);session.write(output);return Map.of("path",output.toAbsolutePath().toString(),"author","LiteKinda");
@@ -649,7 +1042,7 @@ public final class RenderEngine implements AutoCloseable {
         SceneBuilder preparedBuilder=streamBuilder!=null&&streamRealLighting==realLighting&&streamLightingEnabled==lightingEnabled?streamBuilder:null;
         this.sceneLightingEnabled=lightingEnabled;
         this.sceneRealLighting=realLighting;
-        String key = this.schematicDigest + "|" + this.loadedResourceFingerprint
+        String key = this.schematicDigest + "|" + this.editRevision + "|" + this.loadedResourceFingerprint
             + "|" + System.identityHashCode(this.baker) + "|" + this.versionConfig.fingerprint() + "|" + realLighting + "|" + lightingEnabled;
         if (this.scene != null && key.equals(this.sceneKey)) {
             this.sceneFromMesh = true;

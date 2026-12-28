@@ -10,6 +10,8 @@ public final class BlockState {
     public final String blockId;
     public final BlockProperty[] properties;
     public final int[] propertyValues;
+    private final int hash;
+    private final boolean air;
 
     private static final BlockState AIR = new BlockState("minecraft:air", new BlockProperty[0], new int[0]);
 
@@ -17,14 +19,14 @@ public final class BlockState {
         this.blockId = blockId;
         this.properties = properties;
         this.propertyValues = propertyValues;
+        int value=blockId.hashCode();for(int index:propertyValues)value=31*value+index;this.hash=value;
+        this.air=blockId.equals("minecraft:air")||blockId.equals("minecraft:cave_air")||blockId.equals("minecraft:void_air");
     }
 
     public static BlockState air() { return AIR; }
 
     public boolean isAir() {
-        return this.blockId.equals("minecraft:air")
-            || this.blockId.equals("minecraft:cave_air")
-            || this.blockId.equals("minecraft:void_air");
+        return this.air;
     }
 
 
@@ -86,9 +88,7 @@ public final class BlockState {
 
     @Override
     public int hashCode() {
-        int h = this.blockId.hashCode();
-        for (int v : this.propertyValues) h = 31 * h + v;
-        return h;
+        return this.hash;
     }
 
     @Override

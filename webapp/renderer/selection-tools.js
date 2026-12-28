@@ -150,10 +150,11 @@ function scheduleSelectionMesh(){
   const bounds=state.selection.bounds(selectionWorld());
   if(!bounds||!state.viewReady||state.cpuPreview){if(selectionMeshWanted||state.view?.selectionView)invalidateSelectionMesh();return;}
   if(state.scenePreparing||state.rendering||state.overview){$('selectionMeshInfo').textContent='完整模型就绪后计算选区六面。';return;}
-  const key=JSON.stringify([gpuBuildGeneration,bounds,els.realLighting.checked,els.lightingEnabled.checked]);
+  const lightFlags = typeof effectiveLighting === 'function' ? effectiveLighting() : { realLighting: els.realLighting.checked, lightingEnabled: els.lightingEnabled.checked };
+  const key=JSON.stringify([gpuBuildGeneration,bounds,lightFlags.realLighting,lightFlags.lightingEnabled]);
   if(selectionMeshWanted?.key===key)return;
   const revision=++selectionMeshRevision;state.view.disposeSelection();state.view.revision++;
-  selectionMeshWanted={key,revision,bounds,view:state.view,generation:gpuBuildGeneration,realLighting:els.realLighting.checked,lightingEnabled:els.lightingEnabled.checked};
+  selectionMeshWanted={key,revision,bounds,view:state.view,generation:gpuBuildGeneration,realLighting:lightFlags.realLighting,lightingEnabled:lightFlags.lightingEnabled};
   $('selectionMeshInfo').textContent='正在单独计算选区的六个边界面…';clearTimeout(selectionMeshTimer);selectionMeshTimer=setTimeout(prepareSelectionMesh,150);
 }
 async function prepareSelectionMesh(){

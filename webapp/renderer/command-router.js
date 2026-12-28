@@ -24,6 +24,7 @@
     { group: 'level1', cmd: '/locate', syntax: '/locate [序号]', desc: '飞往定位当前搜索结果中的第 N 个匹配方块' },
     { group: 'level1', cmd: '/bg', syntax: '/bg <studio|checker|sky|white|dark|color|image> [#颜色]', desc: '切换视图与导出的背景模式或自选背景颜色' },
     { group: 'level1', cmd: '/light', syntax: '/light <bright|smooth|off>', desc: '切换明亮光照、平滑光照或关闭光照后重建视图' },
+    { group: 'level1', cmd: '/relight', syntax: '/relight', desc: '手动重新计算当前场景光照（编辑模式默认不主动更新光照）' },
     { group: 'level1', cmd: '/layer', syntax: '/layer <Y|off>', desc: '开启逐层渲染并跳至指定 Y 层，或切回区域框选模式' },
     { group: 'level1', cmd: '/tool', syntax: '/tool <selection|edit|none>', desc: '启用选点工具、投影编辑或退出当前工具' },
     { group: 'level1', cmd: '/export', syntax: '/export <png|gif|sheet> [分辨率] [gpu|cpu]', desc: '导出 PNG、360° GIF 或双视角展示图' },
@@ -51,6 +52,23 @@
     { group: 'level2', cmd: '//distr', syntax: '//distr', desc: '分析当前选区内各方块的分布占比排行' },
     { group: 'level2', cmd: '//set', syntax: '//set <方块[属性]>', desc: '用指定方块（含中文名、ID、air 与状态属性）填充选区' },
     { group: 'level2', cmd: '//replace', syntax: '//replace [原方块] <目标方块[属性]>', desc: '替换选区内全部非空气方块或指定原方块' },
+    { group: 'level2', cmd: '//clear', syntax: '//clear [旧方块]', desc: '清空选区全部方块，或仅批量删除选区内指定旧方块（别名 //del //remove）' },
+    { group: 'level2', cmd: '//removenear', syntax: '//removenear <旧方块> [半径]', desc: '以角点 1 或当前位置为中心，批量删除球形半径内的指定旧方块' },
+    { group: 'level2', cmd: '//walls', syntax: '//walls <方块[属性]>', desc: '沿选区四面外墙批量放置新方块' },
+    { group: 'level2', cmd: '//faces', syntax: '//faces <方块[属性]>', desc: '沿选区六面外壳批量放置空心盒（别名 //outline）' },
+    { group: 'level2', cmd: '//hollow', syntax: '//hollow [厚度] [填充方块]', desc: '保留选区外壳，批量掏空内部旧方块（默认清空为空气）' },
+    { group: 'level2', cmd: '//overlay', syntax: '//overlay <方块[属性]>', desc: '在选区每列最高非空气方块上方批量铺设一层新方块' },
+    { group: 'level2', cmd: '//center', syntax: '//center <方块[属性]>', desc: '在选区几何中心放置新方块' },
+    { group: 'level2', cmd: '//line', syntax: '//line <方块[属性]>', desc: '在角点 1 与角点 2 之间连线批量放置新方块' },
+    { group: 'level2', cmd: '//cyl', syntax: '//cyl <方块[属性]> <半径> [高度]', desc: '以角点 1 为底面圆心批量放置实心圆柱' },
+    { group: 'level2', cmd: '//hcyl', syntax: '//hcyl <方块[属性]> <半径> [高度]', desc: '以角点 1 为底面圆心批量放置空心圆柱' },
+    { group: 'level2', cmd: '//sphere', syntax: '//sphere <方块[属性]> <半径>', desc: '以角点 1 为球心批量放置实心球体' },
+    { group: 'level2', cmd: '//hsphere', syntax: '//hsphere <方块[属性]> <半径>', desc: '以角点 1 为球心批量放置空心球体' },
+    { group: 'level2', cmd: '//stack', syntax: '//stack <次数> [方向]', desc: '沿指定方向或视线方向连续堆叠复制当前选区' },
+    { group: 'level2', cmd: '//move', syntax: '//move <距离> [方向] [填充方块]', desc: '整体移动选区方块，原区域清空或填充指定方块' },
+    { group: 'level2', cmd: '//copy', syntax: '//copy', desc: '复制当前选区方块与容器内容到编辑剪贴板' },
+    { group: 'level2', cmd: '//cut', syntax: '//cut', desc: '剪切当前选区到编辑剪贴板并删除原位置旧方块' },
+    { group: 'level2', cmd: '//paste', syntax: '//paste [-a]', desc: '将剪贴板粘贴至角点 1（或当前位置）；加 -a 同时覆盖空气' },
     { group: 'level2', cmd: '//undo', syntax: '//undo', desc: '撤销最近一次投影或选区批量修改' },
     { group: 'level2', cmd: '//redo', syntax: '//redo', desc: '重做已撤销的投影修改' },
   ];
@@ -338,6 +356,201 @@
       return;
     }
 
+    if (cmd === '//clear' || cmd === '//del' || cmd === '//remove') {
+      if (args.length > 1) throw Error('用法：//clear [旧方块]（留空清空选区，指定方块仅删除该旧方块）');
+      const bounds = resolveSelectionBounds();
+      const fromSpec = args.length === 1 ? parseBlockSpec(args[0]) : null;
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({
+          action: 'clear',
+          selection: bounds,
+          ...(fromSpec ? { from: fromSpec.id } : {}),
+        }),
+        res => `已删除 ${(res.count || 0).toLocaleString()} 格${fromSpec ? ' ' + fromSpec.label : ''}`
+      );
+      log(`${cmd} 完成：删除 ${(result?.count || 0).toLocaleString()} 格${fromSpec ? ` [${fromSpec.label}]` : ''}（撤销栈 ${result?.undo ?? 0}）`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//removenear') {
+      requireGpuReady();
+      if (args.length < 1 || args.length > 2) throw Error('用法：//removenear <旧方块> [半径]');
+      const fromSpec = parseBlockSpec(args[0]);
+      const radius = args[1] !== undefined ? Number(args[1]) : 10;
+      if (!Number.isInteger(radius) || radius < 1 || radius > 64) throw Error('半径需为 1–64 的整数');
+      const anchor = state.selection?.corners?.[0] || (state.fly ? state.flyPos.map(Math.floor) : (state.view?.center || [0, 0, 0]).map(Math.floor));
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action: 'removenear', center: anchor, radius, from: fromSpec.id }),
+        res => `已清除附近 ${(res.count || 0).toLocaleString()} 格 ${fromSpec.label}`
+      );
+      log(`//removenear 完成（中心 ${anchor.join(',')}，半径 ${radius}）：删除 ${(result?.count || 0).toLocaleString()} 格 ${fromSpec.label}`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//walls' || cmd === '//faces' || cmd === '//outline' || cmd === '//overlay' || cmd === '//center') {
+      if (args.length !== 1) throw Error(`用法：${cmd} <方块[属性]>`);
+      const bounds = resolveSelectionBounds();
+      const spec = parseBlockSpec(args[0]);
+      const action = cmd === '//outline' ? 'faces' : cmd.slice(2);
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action, selection: bounds, target: { id: spec.id, states: spec.states } }),
+        res => `${cmd} 已放置 ${(res.count || 0).toLocaleString()} 格 ${spec.label}`
+      );
+      log(`${cmd} 完成：变更 ${(result?.count || 0).toLocaleString()} 格为 ${spec.label}（撤销栈 ${result?.undo ?? 0}）`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//hollow') {
+      if (args.length > 2) throw Error('用法：//hollow [外壳厚度 1-16] [内部填充方块]');
+      const bounds = resolveSelectionBounds();
+      let thickness = 1;
+      let fillSpec = null;
+      if (args.length >= 1) {
+        if (/^\d+$/.test(args[0])) {
+          thickness = Number(args[0]);
+          if (thickness < 1 || thickness > 16) throw Error('外壳厚度需为 1–16 的整数');
+          if (args[1]) fillSpec = parseBlockSpec(args[1]);
+        } else {
+          fillSpec = parseBlockSpec(args[0]);
+        }
+      }
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({
+          action: 'hollow',
+          selection: bounds,
+          thickness,
+          ...(fillSpec ? { target: { id: fillSpec.id, states: fillSpec.states } } : {}),
+        }),
+        res => `已掏空 ${(res.count || 0).toLocaleString()} 格内部区域`
+      );
+      log(`//hollow 完成（厚度 ${thickness}）：变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//line') {
+      requireGpuReady();
+      if (args.length !== 1) throw Error('用法：//line <方块[属性]>（连接角点 1 与角点 2）');
+      const c0 = state.selection?.corners?.[0], c1 = state.selection?.corners?.[1];
+      if (!c0 || !c1) throw Error('请先用 //pos1 与 //pos2 设置两个端点');
+      const spec = parseBlockSpec(args[0]);
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action: 'line', fromPos: c0, toPos: c1, target: { id: spec.id, states: spec.states } }),
+        res => `连线放置了 ${(res.count || 0).toLocaleString()} 格 ${spec.label}`
+      );
+      log(`//line 完成：[${c0.join(',')}] → [${c1.join(',')}]，放置 ${(result?.count || 0).toLocaleString()} 格 ${spec.label}`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//cyl' || cmd === '//hcyl') {
+      requireGpuReady();
+      if (args.length < 2 || args.length > 3) throw Error(`用法：${cmd} <方块[属性]> <半径> [高度]`);
+      const spec = parseBlockSpec(args[0]);
+      const radius = Number(args[1]);
+      const height = args[2] !== undefined ? Number(args[2]) : 1;
+      if (!Number.isFinite(radius) || radius < 0.5 || radius > 64) throw Error('半径范围 0.5–64');
+      if (!Number.isInteger(height) || height < 1 || height > 128) throw Error('高度需为 1–128 的整数');
+      const center = state.selection?.corners?.[0] || (state.fly ? state.flyPos.map(Math.floor) : (state.view?.center || [0, 0, 0]).map(Math.floor));
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action: cmd.slice(2), center, radius, height, target: { id: spec.id, states: spec.states } }),
+        res => `${cmd} 已生成 ${(res.count || 0).toLocaleString()} 格 ${spec.label}`
+      );
+      log(`${cmd} 完成（圆心 ${center.join(',')}，半径 ${radius}，高 ${height}）：变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//sphere' || cmd === '//hsphere') {
+      requireGpuReady();
+      if (args.length !== 2) throw Error(`用法：${cmd} <方块[属性]> <半径>`);
+      const spec = parseBlockSpec(args[0]);
+      const radius = Number(args[1]);
+      if (!Number.isFinite(radius) || radius < 0.5 || radius > 48) throw Error('球体半径范围 0.5–48');
+      const center = state.selection?.corners?.[0] || (state.fly ? state.flyPos.map(Math.floor) : (state.view?.center || [0, 0, 0]).map(Math.floor));
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action: cmd.slice(2), center, radius, target: { id: spec.id, states: spec.states } }),
+        res => `${cmd} 已生成 ${(res.count || 0).toLocaleString()} 格 ${spec.label}`
+      );
+      log(`${cmd} 完成（球心 ${center.join(',')}，半径 ${radius}）：变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//stack') {
+      if (args.length < 1 || args.length > 2) throw Error('用法：//stack <次数 1-128> [方向]');
+      const bounds = resolveSelectionBounds();
+      const count = Number(args[0]);
+      if (!Number.isInteger(count) || count < 1 || count > 128) throw Error('堆叠次数需为 1–128 的整数');
+      const [axis, sign, dirName] = resolveDirection(args[1]);
+      const direction = [0, 0, 0];
+      direction[axis] = sign;
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({ action: 'stack', selection: bounds, direction, count }),
+        res => `已沿 ${dirName} 堆叠 ${count} 次（共 ${(res.count || 0).toLocaleString()} 格）`
+      );
+      log(`//stack 完成：沿 ${dirName} 堆叠 ${count} 次，变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//move') {
+      if (args.length < 1 || args.length > 3) throw Error('用法：//move <距离> [方向] [原位填充方块]');
+      const bounds = resolveSelectionBounds();
+      const dist = Number(args[0]);
+      if (!Number.isInteger(dist) || dist === 0 || Math.abs(dist) > 10000) throw Error('移动距离需为非零整数');
+      let dirToken = null;
+      let fillSpec = null;
+      if (args.length === 2) {
+        if (DIRECTION_AXES.has(args[1].toLowerCase()) || args[1].toLowerCase() === 'me') dirToken = args[1];
+        else fillSpec = parseBlockSpec(args[1]);
+      } else if (args.length === 3) {
+        dirToken = args[1];
+        fillSpec = parseBlockSpec(args[2]);
+      }
+      const [axis, sign, dirName] = resolveDirection(dirToken);
+      const offset = [0, 0, 0];
+      offset[axis] = dist * sign;
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.editShape({
+          action: 'move',
+          selection: bounds,
+          offset,
+          ...(fillSpec ? { fill: { id: fillSpec.id, states: fillSpec.states } } : {}),
+        }),
+        res => `已沿 ${dirName} 移动 ${dist} 格（变更 ${(res.count || 0).toLocaleString()} 格）`
+      );
+      const { min: cMin, max: cMax } = resolveRegionCorners();
+      cMin[axis] += offset[axis];
+      cMax[axis] += offset[axis];
+      applyCorners(cMin, cMax);
+      log(`//move 完成：沿 ${dirName} 移动 ${dist} 格，变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
+    if (cmd === '//copy' || cmd === '//cut') {
+      const bounds = resolveSelectionBounds();
+      const action = cmd.slice(2);
+      if (action === 'copy') {
+        const res = await window.engine.clipboardOp({ action: 'copy', selection: bounds });
+        log(`//copy 完成：已复制 ${(res.copied || 0).toLocaleString()} 个非空气方块（尺寸 ${(res.size || []).join(' × ')}）`, 'ok');
+      } else {
+        const result = await window.projectionEditor.applyExternal(
+          () => window.engine.clipboardOp({ action: 'cut', selection: bounds }),
+          res => `已剪切 ${(res.copied || 0).toLocaleString()} 个方块`
+        );
+        log(`//cut 完成：已剪切 ${(result?.copied || 0).toLocaleString()} 个方块并清空原选区`, 'ok');
+      }
+      return;
+    }
+
+    if (cmd === '//paste') {
+      requireGpuReady();
+      const pasteAir = args.includes('-a') || args.includes('--air');
+      const origin = state.selection?.corners?.[0] || (state.fly ? state.flyPos.map(Math.floor) : (state.view?.center || [0, 0, 0]).map(Math.floor));
+      const result = await window.projectionEditor.applyExternal(
+        () => window.engine.clipboardOp({ action: 'paste', origin, pasteAir }),
+        res => `已粘贴 ${(res.count || 0).toLocaleString()} 格到 [${origin.join(', ')}]`
+      );
+      log(`//paste 完成：粘贴至 [${origin.join(',')}]，变更 ${(result?.count || 0).toLocaleString()} 格`, result?.changed ? 'ok' : undefined);
+      return;
+    }
+
     if (cmd === '//undo' || cmd === '//redo') {
       const action = cmd.slice(2);
       const result = await window.projectionEditor.applyExternal(
@@ -512,8 +725,15 @@
       await window.appUi.setLightingEnabled(lightingEnabled);
       await window.appUi.setRealLighting(realLighting);
       updateButtons();
-      if (state.file) await buildView({ preserveCamera: true });
+      if (state.file) await buildView({ preserveCamera: true, forceLightingUpdate: true });
       log(`光照模式已切换为：${mode === 'off' ? '关闭光照' : mode === 'smooth' ? '平滑光照' : '明亮光照'}`, 'ok');
+      return;
+    }
+
+    if (cmd === '/relight') {
+      requireSchematic();
+      await buildView({ force: true, preserveCamera: true, forceLightingUpdate: true });
+      log('已手动重新计算当前场景光照。', 'ok');
       return;
     }
 
@@ -666,9 +886,9 @@
     else if (cmd === '/light') pool = ['bright', 'smooth', 'off'];
     else if (cmd === '/export') pool = argIndex === 0 ? ['png', 'gif', 'sheet'] : ['1024', '2048', '4096', 'lossless', 'gpu', 'cpu'];
     else if (cmd === '/tool') pool = ['selection', 'edit', 'none'];
-    else if (['//expand', '//contract', '//shift'].includes(cmd) && argIndex === 1) pool = ['north', 'south', 'west', 'east', 'up', 'down'];
+    else if (['//expand', '//contract', '//shift', '//stack', '//move'].includes(cmd) && argIndex === 1) pool = ['north', 'south', 'west', 'east', 'up', 'down'];
     else if (['//outset', '//inset'].includes(cmd) && argIndex === 1) pool = ['-h', '-v'];
-    else if (['//set', '//replace', '//count', '/search'].includes(cmd)) {
+    else if (['//set', '//replace', '//clear', '//del', '//remove', '//removenear', '//walls', '//faces', '//outline', '//overlay', '//center', '//line', '//cyl', '//hcyl', '//sphere', '//hsphere', '//count', '/search'].includes(cmd)) {
       const { byId } = getBlockLookup();
       const stripped = prefix.startsWith('minecraft:') ? prefix.slice(10) : prefix;
       pool = Array.from(byId.keys()).filter(id => id.startsWith(stripped)).slice(0, 30);

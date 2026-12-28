@@ -15,12 +15,16 @@ import javax.imageio.ImageIO;
 public final class BlockInspector {
     private final LitematicaSchematic schematic;
     private final ResourceManager resources;
+    private final boolean includeIcons;
     private final Map<String,String> names=new HashMap<>(),icons=new HashMap<>();
     private record Target(LitematicaSchematic.Region region,BlockState state,int x,int y,int z,int lx,int ly,int lz) {
         NbtCompound tag(){return region.blockEntities.get(LitematicaSchematic.pack(lx,ly,lz));}
     }
     public BlockInspector(LitematicaSchematic schematic,ResourceManager resources) {
-        this.schematic=schematic;this.resources=resources;
+        this(schematic,resources,true);
+    }
+    public BlockInspector(LitematicaSchematic schematic,ResourceManager resources,boolean includeIcons) {
+        this.schematic=schematic;this.resources=resources;this.includeIcons=includeIcons;
         for(String language:List.of("en_us","zh_cn")) {
             var stack=resources.getResourceStack("minecraft","lang/"+language+".json");
             for(int i=stack.size()-1;i>=0;i--) try {
@@ -144,7 +148,7 @@ public final class BlockInspector {
         if(custom.isBlank()) {var old=item.getCompound("tag").orElse(null);if(old!=null){var display=old.getCompound("display").orElse(null);if(display!=null)custom=BlockEntityData.plainText(display.getStringOrDefault("Name",""));}}
         row.put("name",custom.isBlank()?name(id):custom);row.put("data",completeItem(item));
         row.put("_mergeKey",stackKey(item));
-        String icon=icons.computeIfAbsent(id,this::icon);if(!icon.isEmpty())row.put("icon",icon);
+        if(includeIcons){String icon=icons.computeIfAbsent(id,this::icon);if(!icon.isEmpty())row.put("icon",icon);}
         result.add(row);
     }
     /** 数量和容器槽位不决定物品身份，其余带类型 NBT 必须精确匹配。 */

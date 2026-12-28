@@ -56,7 +56,7 @@ public final class OverviewMesh implements StreamMeshExporter.Source {
         if(Set.of("minecraft:barrier","minecraft:light","minecraft:structure_void").contains(state.blockId))return -1;
         if(state.blockId.equals("minecraft:water"))return colormaps!=null?colormaps.waterColor():Colormaps.WATER_DEFAULT;
         if(state.blockId.equals("minecraft:lava"))return 0xef6a13;
-        var variants=baker.selectVariants(state.blockId,state);if(variants.isEmpty())return 0x7c007c;
+        var variants=baker.selectVariants(state.blockId,state);if(variants.isEmpty())return -1;
         var model=baker.bake(variants.getFirst());
         String particle=qualifySprite(model.particleSprite);
         var sprite=atlas.getOrMissing(particle);
@@ -82,7 +82,7 @@ public final class OverviewMesh implements StreamMeshExporter.Source {
                 }
             }
         }
-        if(sprite.name.equals("minecraft:missingno"))return 0x7c007c;
+        if(sprite.name.equals("minecraft:missingno"))return -1;
         var image=sprite.sheet;
         long red=0,green=0,blue=0,n=0;int stride=Math.max(1,image.pixels().length/1024);
         for(int i=0;i<image.pixels().length;i+=stride){int p=image.pixels()[i];if((p>>>24)<32)continue;red+=p>>16&255;green+=p>>8&255;blue+=p&255;n++;}

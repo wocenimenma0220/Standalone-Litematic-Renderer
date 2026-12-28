@@ -11,9 +11,17 @@ import io.github.litematicrender.world.BlockState;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** 从投影构建场景，参考原版方块、环境光和流体渲染规则。 */
 public final class SceneBuilder implements io.github.litematicrender.render.StreamMeshExporter.Source {
+    private static final int BUILD_WORKERS=Math.max(1,Math.min(16,Runtime.getRuntime().availableProcessors()));
+    private static final java.util.concurrent.atomic.AtomicInteger BUILD_THREAD_ID=new java.util.concurrent.atomic.AtomicInteger();
+    private static final ExecutorService BUILD_POOL=BUILD_WORKERS<=1?null:Executors.newFixedThreadPool(BUILD_WORKERS,
+        task->Thread.ofPlatform().name("scene-build-worker-"+BUILD_THREAD_ID.incrementAndGet()).daemon(true).unstarted(task));
+    private static final ThreadLocal<BuildWorker> BUILD_CONTEXT=new ThreadLocal<>();
     private OverviewMesh overview;
     private java.util.function.Consumer<String> preparationProgress=stage->{};
     public SceneBuilder preparationProgress(java.util.function.Consumer<String> progress){this.preparationProgress=progress;return this;}
@@ -25,6 +33,12 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
     private static final int[][] FACE_DELTAS = {
         {0,-1,0},{0,1,0},{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}
     };
+    private static final int[][][] FACE_AXES = {
+        {{1,0,0},{0,0,1}},{{1,0,0},{0,0,1}},
+        {{1,0,0},{0,1,0}},{{1,0,0},{0,1,0}},
+        {{0,0,1},{0,1,0}},{{0,0,1},{0,1,0}}
+    };
+    private static final int[][] FLUID_DIRECTIONS = {{0,0,-1},{0,0,1},{-1,0,0},{1,0,0}};
 
 
     private final float[] lightTmp=new float[3],entityLightTmp=new float[3],emittedTmp=new float[3],outerTmp=new float[3],xsTmp=new float[4],ysTmp=new float[4],zsTmp=new float[4];
@@ -54,6 +68,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
     private final Colormaps colormaps;
     private final SpriteAtlas atlas;
     private final BlockShape shapes;
+    private final BlockShape.FastCache shapeCache;
     private boolean realLighting;
     private boolean lightingEnabled=true;
     public SceneBuilder lightingEnabled(boolean enabled){this.lightingEnabled=enabled;return this;}
@@ -76,6 +91,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         this.colormaps = colormaps;
         this.atlas = atlas;
         this.shapes = shapes != null ? shapes : new BlockShape(baker, atlas);
+        this.shapeCache=new BlockShape.FastCache(this.shapes);
     }
     public BlockShape shapes() { return this.shapes; }
 
@@ -131,7 +147,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
     }
     private boolean shouldRenderNeighbor(BlockState state, BlockState neighbor) {
         if (neighbor.isAir()) return true;
-        if (this.shapes.occludes(neighbor)) return false;
+        if (this.shapeCache.occludes(neighbor)) return false;
         if (MERGING.contains(state.blockId) && neighbor.blockId.equals(state.blockId)) return false;
         return true;
     }
@@ -154,6 +170,9 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
 
 
     private boolean prepared,streaming,registeringSprites;
+    private int activeYStart=-1,activeYEnd=-1;
+    private SceneMesh parallelAssemblyMesh;
+    private boolean skipBlockGeometry,skipBlockEntities;
     public SceneBuilder skinSnapshot(io.github.litematicrender.render.skin.SkinResolver snapshot){if(prepared)throw new IllegalStateException("Scene already prepared");this.skins=snapshot;return this;}
     private SectionVisibility.Position range;
     private int rangeSize=16;
@@ -277,7 +296,116 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         if(light!=null)this.smoothLighting=new SmoothLighting(light,lightOrigin,this::blockAt,shapes);
         this.prepared=true;return assemble();
     }
-    public SceneMesh build() {prepare();range=null;preparationProgress.accept("geometry");return assemble();}
+    public SceneMesh build() {
+        prepare();range=null;preparationProgress.accept("geometry");
+        if(!registeringSprites&&editingCells==null&&selectionMin==null&&regions.size()>0&&BUILD_POOL!=null)return assembleParallel();
+        return assemble();
+    }
+
+    private record BuildTask(int region,int yStart,int yEnd,boolean blockEntities) {}
+    private record BuildResult(SceneMesh blocks,SceneMesh blockEntities,
+        java.util.Map<String,io.github.litematicrender.render.Image> blockSprites,
+        java.util.Map<String,io.github.litematicrender.render.Image> entitySprites) {}
+    private record BuildWorker(java.lang.ref.WeakReference<SceneBuilder> owner,SceneBuilder builder) {}
+
+    private SceneMesh assembleParallel() {
+        int[] worldTop={Integer.MIN_VALUE};for(int i=0;i<regions.size();i++)worldTop[0]=Math.max(worldTop[0],regionOffsets.get(i)[1]+regions.get(i).blocks.sizeY);
+        var tasks=new ArrayList<BuildTask>();
+        for(int ri=0;ri<regions.size();ri++) {
+            var region=regions.get(ri);int height=region.blocks.sizeY;
+            if(height<=0)continue;
+            boolean special=false;
+            for(BlockState state:region.blocks.palette)if(state!=null) {
+                String id=state.blockId;
+                if(BlockRegistry.isHead(id)||id.endsWith("_sign")||id.equals("minecraft:decorated_pot")||SpecialBlockGeometry.supports(id)){special=true;break;}
+            }
+            int targetSlices=region.blocks.totalVolume()>=8192?Math.min(16,Math.max(2,BUILD_WORKERS*2)):height>128?Math.min(16,BUILD_WORKERS*2):1;
+            int slice=targetSlices>1?Math.max(1,(height+targetSlices-1)/targetSlices):height;
+            for(int y=0;y<height;y+=slice)tasks.add(new BuildTask(ri,y,Math.min(height,y+slice),special&&y==0));
+        }
+        var byRegion=new ArrayList<ArrayList<BuildResult>>(regions.size());
+        for(int i=0;i<regions.size();i++)byRegion.add(new ArrayList<>());
+        var futures=new ArrayList<Future<BuildResult>>(tasks.size());
+        for(BuildTask task:tasks)futures.add(BUILD_POOL.submit(()->buildTask(task,worldTop[0])));
+        try {
+            for(int i=0;i<tasks.size();i++) {
+                BuildResult result=futures.get(i).get();byRegion.get(tasks.get(i).region).add(result);
+            }
+        } catch(InterruptedException error) {
+            Thread.currentThread().interrupt();for(Future<?> future:futures)future.cancel(true);throw new java.util.concurrent.CancellationException("模型生成已取消");
+        } catch(java.util.concurrent.ExecutionException error) {
+            for(Future<?> future:futures)future.cancel(true);Throwable cause=error.getCause();
+            if(cause instanceof RuntimeException runtime)throw runtime;if(cause instanceof Error fatal)throw fatal;throw new RuntimeException(cause);
+        }
+        SceneMesh merged=new SceneMesh();merged.visibility=new SectionVisibility();
+        var identities=new java.util.HashSet<String>();int saved=0,rendered=0,invisible=0,unsupported=0,duplicates=0;
+        var entityGeometry=new EntityGeometry(baker,registry,colormaps,generatedSprites).lightingEnabled(lightingEnabled);
+        for(int ri=0;ri<regions.size();ri++) {
+            var region=regions.get(ri);var results=byRegion.get(ri);
+            for(BuildResult result:results)mergeGeometry(merged,result.blocks);
+            for(BuildResult result:results)mergeGeometry(merged,result.blockEntities);
+            for(BuildResult result:results)result.blockSprites.forEach(generatedSprites::put);
+            for(BuildResult result:results)result.entitySprites.forEach(generatedSprites::put);
+            for(int ei=0;ei<region.entities.size();ei++) {
+                var entity=region.entities.get(ei);saved++;String identity=io.github.litematicrender.schematic.SchematicEntity.identity(entity.data());
+                if(!identity.isEmpty()&&!identities.add(identity)){duplicates++;continue;}
+                if(!EntityGeometry.supported(entity)){unsupported++;continue;}
+                if(entity.data().getBooleanOrDefault("Invisible",false)&&!EntityGeometry.showsWhenInvisible(entity)){invisible++;continue;}
+                int[] off=regionOffsets.get(ri);var origin=region.blockOrigin();
+                double x=off[0]+region.position.x()-origin.x()+entity.x(),y=off[1]+region.position.y()-origin.y()+entity.y(),z=off[2]+region.position.z()-origin.z()+entity.z();
+                float[] rgb=entityLightTmp;if(light!=null)LightVolume.brightness(activeLight().cellLight((int)Math.floor(x)-lightOrigin[0],(int)Math.floor(y+1)-lightOrigin[1],(int)Math.floor(z)-lightOrigin[2]),rgb);else{rgb[0]=rgb[1]=rgb[2]=1f;}
+                int s0=merged.solid.size(),c0=merged.cutout.size(),p0=merged.portal.size(),f0=merged.fluid.size(),t0=merged.translucent.size(),w0=merged.waterMask.size();
+                int waterX=(int)Math.floor(x),waterY=(int)Math.floor(y+.5625),waterZ=(int)Math.floor(z);var water=blockAt(waterX,waterY,waterZ);
+                boolean submerged="minecraft:water".equals(fluidKeyOrNull(water))&&ownHeight(water,waterX,waterY,waterZ)>y+.5625-waterY;
+                if(EntityGeometry.minecart(entity)){var pose=MinecartPose.resolve(entity,x,y,z,this::blockAt);entityGeometry.emit(merged,entity,pose.x(),pose.y(),pose.z(),rgb,submerged,pose.yaw(),pose.pitch());}
+                else entityGeometry.emit(merged,entity,x,y,z,rgb,submerged);
+                ownEntity(merged.solid,s0,ei,x,y,z);ownEntity(merged.cutout,c0,ei,x,y,z);ownEntity(merged.portal,p0,ei,x,y,z);
+                ownEntity(merged.fluid,f0,ei,x,y,z);ownEntity(merged.translucent,t0,ei,x,y,z);ownEntity(merged.waterMask,w0,ei,x,y,z);rendered++;
+            }
+        }
+        if(!streaming){preparationProgress.accept("atlas");atlas.replaceGeneratedSprites(generatedSprites);}
+        merged.skinReport=skins.summary();merged.entityReport=java.util.Map.of("saved",saved,"rendered",rendered,"invisible",invisible,"unsupported",unsupported,"duplicates",duplicates);
+        preparationProgress.accept("optimizing");finish(merged);return merged;
+    }
+
+    private BuildResult buildTask(BuildTask task,int worldTop) {
+        BuildWorker context=BUILD_CONTEXT.get();SceneBuilder worker;
+        if(context==null||context.owner.get()!=this) {
+            worker=new SceneBuilder(registry,baker.fork(),colormaps,atlas,shapes).realLighting(realLighting).lightingEnabled(lightingEnabled);
+            worker.regions.addAll(regions);worker.regionOffsets.addAll(regionOffsets);worker.regionIndex=regionIndex;worker.regionIndexMask=regionIndexMask;
+            worker.skins=skins;worker.font=font;worker.light=light;worker.lightOrigin=lightOrigin;worker.prepared=true;
+            if(light!=null)worker.smoothLighting=new SmoothLighting(light,lightOrigin,worker::blockAt,shapes);
+            BUILD_CONTEXT.set(new BuildWorker(new java.lang.ref.WeakReference<>(this),worker));
+        } else worker=context.builder;
+        worker.regions.clear();worker.regionOffsets.clear();worker.regions.addAll(regions);worker.regionOffsets.addAll(regionOffsets);
+        worker.regionIndex=regionIndex;worker.regionIndexMask=regionIndexMask;worker.skins=skins;worker.font=font;worker.light=light;worker.lightOrigin=lightOrigin;
+        worker.generatedSprites.clear();worker.lightCacheReady=false;worker.aoState=null;worker.sectionBlocksReady=false;
+        worker.smoothLighting=light==null?null:new SmoothLighting(light,lightOrigin,worker::blockAt,shapes);
+        worker.skipBlockEntities=!task.blockEntities;worker.activeYStart=task.yStart;worker.activeYEnd=task.yEnd;
+        worker.currentRegionName=regions.get(task.region).name;
+        SceneMesh result=new SceneMesh();result.visibility=new SectionVisibility();
+        int[] offset=regionOffsets.get(task.region);var region=regions.get(task.region);
+        region.blocks.forEachNonAirYRange(task.yStart,task.yEnd,(lx,ly,lz,state)->{
+            if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("模型生成已取消");
+            int x=offset[0]+lx,y=offset[1]+ly,z=offset[2]+lz;
+            if(worker.shapeCache.occludes(state))result.visibility.setSolid(x,y,z);
+            worker.emitOwned(result,x,y,z,()->worker.emitBlock(result,state,x,y,z));
+        });
+        var blockSprites=new java.util.LinkedHashMap<>(worker.generatedSprites);
+        SceneMesh entityMesh=new SceneMesh();entityMesh.visibility=new SectionVisibility();
+        if(task.blockEntities){worker.activeYStart=0;worker.activeYEnd=region.blocks.sizeY;
+            worker.emitBlockEntities(entityMesh,region,offset,new EntityGeometry(worker.baker,registry,colormaps,worker.generatedSprites).lightingEnabled(lightingEnabled),worldTop);}
+        var entitySprites=new java.util.LinkedHashMap<>(worker.generatedSprites);
+        worker.generatedSprites.clear();worker.redstoneSurfaces.clear();worker.shapeCache.clear();worker.regions.clear();worker.regionOffsets.clear();
+        worker.regionIndex=null;worker.regionIndexMask=0;worker.skins=null;worker.font=null;worker.light=null;worker.smoothLighting=null;worker.currentRegionName=null;
+        return new BuildResult(result,entityMesh,blockSprites,entitySprites);
+    }
+
+    private static void mergeGeometry(SceneMesh target,SceneMesh source) {
+        target.solid.addAll(source.solid);target.cutout.addAll(source.cutout);target.portal.addAll(source.portal);
+        target.fluid.addAll(source.fluid);target.translucent.addAll(source.translucent);target.waterMask.addAll(source.waterMask);
+        target.visibility.mergeFrom(source.visibility);
+    }
     private int[] selectionMin,selectionMax;
     private boolean selectionContains(int x,int y,int z){return x>=selectionMin[0]&&y>=selectionMin[1]&&z>=selectionMin[2]&&x<selectionMax[0]&&y<selectionMax[1]&&z<selectionMax[2];}
     /** 选区外的邻居按空气处理，为切口重新构建真实表面。 */
@@ -295,7 +423,11 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
     }
     private void forEachBlock(LitematicaSchematic.Region region,int[] off,LitematicaSchematic.BlockContainer.NonAirConsumer consumer) {
         if(editingCells!=null){for(var p:editingCells.getOrDefault(region,List.of())){int x=p[0],y=p[1],z=p[2];if(selectionMin!=null&&!selectionContains(x+off[0],y+off[1],z+off[2]))continue;var state=region.blocks.get(x,y,z);if(!state.isAir())consumer.accept(x,y,z,state);}return;}
-        if(range==null&&selectionMin==null){region.blocks.forEachNonAir(consumer);return;}
+        if(range==null&&selectionMin==null){
+            if(activeYStart>=0)region.blocks.forEachNonAirYRange(activeYStart,activeYEnd,consumer);
+            else region.blocks.forEachNonAir(consumer);
+            return;
+        }
         int[] min=selectionMin!=null?selectionMin:new int[]{range.x()*16,range.y()*16,range.z()*16};
         int[] max=selectionMax!=null?selectionMax:new int[]{min[0]+rangeSize,min[1]+rangeSize,min[2]+rangeSize};
         int x0=Math.max(0,min[0]-off[0]),y0=Math.max(0,min[1]-off[1]),z0=Math.max(0,min[2]-off[2]);
@@ -309,19 +441,21 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         mesh.visibility=new SectionVisibility();
         var entityGeometry=new EntityGeometry(this.baker,this.registry,this.colormaps,this.generatedSprites).lightingEnabled(lightingEnabled);
         var entityIdentities=new java.util.HashSet<String>();
+        int worldTop=Integer.MIN_VALUE;
+        for(int i=0;i<this.regions.size();i++)worldTop=Math.max(worldTop,this.regionOffsets.get(i)[1]+this.regions.get(i).blocks.sizeY);
         int savedEntities=0,renderedEntities=0,invisibleEntities=0,unsupportedEntities=0,duplicateEntities=0;
         for (int ri = 0; ri < this.regions.size(); ri++) {
             LitematicaSchematic.Region region = this.regions.get(ri);
             this.currentRegionName = region.name;
             int[] off = this.regionOffsets.get(ri);
-            if(!registeringSprites)forEachBlock(region,off,(lx, ly, lz, state) -> {
+            if(!registeringSprites&&!skipBlockGeometry)forEachBlock(region,off,(lx, ly, lz, state) -> {
                 int x = off[0] + lx, y = off[1] + ly, z = off[2] + lz;
-                if(this.shapes.occludes(state))mesh.visibility.setSolid(x,y,z);
+                if(this.shapeCache.occludes(state))mesh.visibility.setSolid(x,y,z);
                 emitOwned(mesh,x,y,z,() -> this.emitBlock(mesh, state, x, y, z));
             });
 
 
-            if(!registeringSprites||range==null||spriteSections.contains(range))this.emitBlockEntities(mesh, region, off, entityGeometry);
+            if(!skipBlockEntities&&(!registeringSprites||range==null||spriteSections.contains(range)))this.emitBlockEntities(mesh, region, off, entityGeometry,worldTop);
             if(editingCells!=null)continue;
             java.util.List<Integer> indices=null;if(range!=null){indices=new java.util.ArrayList<>();for(var entry:entitySections.get(ri).entrySet()){var p=entry.getKey();if(p.x()>=range.x()&&p.y()>=range.y()&&p.z()>=range.z()&&p.x()*16<range.x()*16+rangeSize&&p.y()*16<range.y()*16+rangeSize&&p.z()*16<range.z()*16+rangeSize)indices.addAll(entry.getValue());}}
             for(int ei=0;ei<(indices==null?region.entities.size():indices.size());ei++) {
@@ -531,11 +665,11 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         this.skins.prepare(profiles);
     }
 
-    private void emitBlockEntities(SceneMesh mesh, LitematicaSchematic.Region region, int[] off, EntityGeometry geometry) {
-        int top=Integer.MIN_VALUE;for(int ri=0;ri<this.regions.size();ri++)top=Math.max(top,this.regionOffsets.get(ri)[1]+this.regions.get(ri).blocks.sizeY);
-        var special=new SpecialBlockGeometry(geometry,this.generatedSprites,this::blockAt,this.shapes::occludes,top);
+    private void emitBlockEntities(SceneMesh mesh, LitematicaSchematic.Region region, int[] off, EntityGeometry geometry,int worldTop) {
+        var special=new SpecialBlockGeometry(geometry,this.generatedSprites,this::blockAt,this.shapeCache::occludes,worldTop);
         forEachBlock(region,off,(lx, ly, lz, state) -> {
             String id = state.blockId;
+            if (this.registry.isMissing(id)) return;
             boolean head = BlockRegistry.isHead(id);
             boolean sign = id.endsWith("_sign");
             boolean pot = id.equals("minecraft:decorated_pot");
@@ -650,6 +784,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
 
     private void emitBlock(SceneMesh mesh, BlockState state, int x, int y, int z) {
         String id = state.blockId;
+        if (this.registry.isMissing(id)) return;
         if (BlockRegistry.isHead(id)) return;
 
         // 先查询每个方块所含流体，含水方块同样需要绘制流体层。
@@ -675,8 +810,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
             if (dv != null) variants = List.of(dv);
         }
         if (variants.isEmpty()) {
-            io.github.litematicrender.render.RenderDiagnostics.note("no model for blockstate", id + state.propertyString());
-            this.emitModel(mesh, this.baker.bake("minecraft:block/missingno", 0, 0, 0, false), state, x, y, z);
+            // 当前客户端不存在该方块或无可用模型时跳过渲染，不显示黑紫色错误块。
             return;
         }
         if(id.equals("minecraft:redstone_wire")) {
@@ -889,7 +1023,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
             case Quad.WEST -> min4(q.x0, q.x1, q.x2, q.x3) < 1e-4f;
             default -> max4(q.x0, q.x1, q.x2, q.x3) > 0.9999f;
         };
-        return atOuterPlane || this.shapes.isShapeFullBlock(state);
+        return atOuterPlane || this.shapeCache.isShapeFullBlock(state);
     }
 
     private static boolean allEqual(float a, float b, float c, float d) {
@@ -901,11 +1035,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
 
 
     private static int[][] faceAxes(int face) {
-        return switch (face) {
-            case Quad.DOWN, Quad.UP -> new int[][]{{1, 0, 0}, {0, 0, 1}};
-            case Quad.NORTH, Quad.SOUTH -> new int[][]{{1, 0, 0}, {0, 1, 0}};
-            default -> new int[][]{{0, 0, 1}, {0, 1, 0}};
-        };
+        return FACE_AXES[face];
     }
 
     /** AO 在面内角点空间计算，再按实际顶点位置重新映射，兼容翻转绕序。 */
@@ -927,11 +1057,11 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         return out;
     }
 
-    private float shades(BlockState s) { return this.shapes.shadeBrightness(s); }
+    private float shades(BlockState s) { return this.shapeCache.shadeBrightness(s); }
 
 
     private boolean permits(BlockState s) {
-        return this.shapes.lightPermeable(s);
+        return this.shapeCache.lightPermeable(s);
     }
 
     // ------------------------------------------------------------------
@@ -1195,7 +1325,7 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
             if (isSameFluid(x, y + 1, z, self)) return 1f;
             return ownHeight(s, x, y, z);
         }
-        return this.shapes.isShapeFullBlock(s) ? -1f : 0f;
+        return this.shapeCache.isShapeFullBlock(s) ? -1f : 0f;
     }
 
 
@@ -1246,16 +1376,16 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         // 同种流体之间不隔离，表面连续。
         String k = fluidKeyOrNull(neighbor);
         if (k != null && k.equals(self)) return true;
-        if (!this.shapes.occludes(neighbor)) return true;
+        if (!this.shapeCache.occludes(neighbor)) return true;
 
-        return !this.shapes.isShapeFullBlock(neighbor);
+        return !this.shapeCache.isShapeFullBlock(neighbor);
     }
 
     /** 按原版流体高差计算流向，空邻居和含同种流体的邻居均参与计算。 */
     private double[] fluidFlow(int x, int y, int z, String self) {
         double flowX = 0, flowZ = 0;
         float selfHeight = ownHeight(this.blockAt(x, y, z), x, y, z);
-        int[][] dirs = {{0, 0, -1}, {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+        int[][] dirs = FLUID_DIRECTIONS;
         for (int[] d : dirs) {
             int nx = x + d[0], nz = z + d[2];
             BlockState ns = this.blockAt(nx, y, nz);
@@ -1322,20 +1452,20 @@ public final class SceneBuilder implements io.github.litematicrender.render.Stre
         String k = fluidKeyOrNull(s);
         if (k != null && k.equals(self)) return false;
         if (s.isAir()) return false;
-        return this.shapes.occludes(s);
+        return this.shapeCache.occludes(s);
     }
 
     /** 面可见性只检查自身遮挡形状，邻居测试留到绘制时按液面真实高度执行。 */
     private boolean shouldRenderFluidFace(int x, int y, int z, int face, String self) {
         int[] d = FACE_DELTAS[face];
         return !isSameFluid(x + d[0], y + d[1], z + d[2], self)
-            && !this.shapes.occludes(this.blockAt(x, y, z));
+            && !this.shapeCache.occludes(this.blockAt(x, y, z));
     }
 
     /** 透明空形状不遮挡，完整形状完全遮挡，部分形状与流体高度盒比较。 */
     private boolean isFluidFaceOccludedBy(int face, float height, BlockState neighbor) {
         if (neighbor == null || neighbor.isAir()) return false;
-        if (!this.shapes.occludes(neighbor)) return false;
+        if (!this.shapeCache.occludes(neighbor)) return false;
         boolean fullBlock = height == 1.0f;
         return face != Quad.UP || fullBlock;
     }

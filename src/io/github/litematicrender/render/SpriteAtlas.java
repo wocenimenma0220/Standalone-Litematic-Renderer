@@ -14,13 +14,18 @@ import java.util.Optional;
 public final class SpriteAtlas {
 
     public static final class Entry {
+        public final SpriteAtlas atlas;
+        public final int atlasVersion;
         public final SpriteContents contents;
 
         public final float u0, v0, u1, v1;
         /** 保存贴图在图集中的像素起点，供动画帧重绘使用。 */
         public final int pixelX, pixelY;
+        /** True only if every source-sheet pixel in every frame is fully opaque. */
+        public final boolean fullyOpaque;
 
-        Entry(SpriteContents contents, float u0, float v0, float u1, float v1, int pixelX, int pixelY) {
+        Entry(SpriteAtlas atlas,int atlasVersion,SpriteContents contents,float u0,float v0,float u1,float v1,int pixelX,int pixelY) {
+            this.atlas=atlas;this.atlasVersion=atlasVersion;
             this.contents = contents;
             this.u0 = u0;
             this.v0 = v0;
@@ -28,6 +33,7 @@ public final class SpriteAtlas {
             this.v1 = v1;
             this.pixelX = pixelX;
             this.pixelY = pixelY;
+            this.fullyOpaque=!contents.hasTransparent&&!contents.hasTranslucent;
         }
 
 
@@ -50,6 +56,8 @@ public final class SpriteAtlas {
     private final Map<String, Entry> entries = new HashMap<>();
     public Image stitched;
     public final int padding;
+    private volatile int version=1;
+    public int version(){return version;}
     /** 纯色预览使用独立图集，不修改完整场景图集。 */
     public static SpriteAtlas overview() {
         Image white=new Image(1,1);white.pixels()[0]=0xffffffff;
@@ -102,8 +110,12 @@ public final class SpriteAtlas {
             new SpriteContents(id, image.width, image.height, image, 1, 1, List.of(0), false)));
         SpriteAtlas rebuilt = new SpriteAtlas(this.id, combined, this.padding);
         this.sprites.clear(); this.sprites.putAll(rebuilt.sprites);
-        this.entries.clear(); this.entries.putAll(rebuilt.entries);
+        int nextVersion=this.version+1;
+        this.entries.clear();
+        rebuilt.entries.forEach((name,entry)->this.entries.put(name,new Entry(this,nextVersion,entry.contents,
+            entry.u0,entry.v0,entry.u1,entry.v1,entry.pixelX,entry.pixelY)));
         this.stitched = rebuilt.stitched;
+        this.version=nextVersion;
         this.generatedPixels.clear(); this.generatedSizes.clear();
         images.forEach((name,image) -> {
             this.generatedPixels.put(name,image.pixels().clone());
@@ -172,7 +184,7 @@ public final class SpriteAtlas {
             float u1 = (float) (px + s.frameWidth) / width;
             float v1 = (float) (py + s.frameHeight) / height;
             this.sprites.put(s.name, s);
-            this.entries.put(s.name, new Entry(s, u0, v0, u1, v1, px, py));
+            this.entries.put(s.name, new Entry(this,this.version,s,u0,v0,u1,v1,px,py));
             cx += w;
             crow = Math.max(crow, h);
         }
@@ -335,6 +347,11 @@ public final class SpriteAtlas {
 
     public Optional<Entry> get(String spriteId) {
         return Optional.ofNullable(this.entries.get(spriteId));
+    }
+
+    /** Allocation-free lookup for a render-local projection cache; misses still use getOrMissingEntry on draw. */
+    public Entry existingEntry(String spriteId) {
+        return this.entries.get(spriteId);
     }
 
     /** 按一个面实际采样的 UV 区域判断透明度，不能只检查整张纹理。 */

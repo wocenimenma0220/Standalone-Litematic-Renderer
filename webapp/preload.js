@@ -73,6 +73,14 @@ contextBridge.exposeInMainWorld('engine', {
   editPick: request=>ipcRenderer.invoke('engine:editPick',request),
   editBlock: request=>ipcRenderer.invoke('engine:editBlock',request),
   editRegion: request=>ipcRenderer.invoke('engine:editRegion',request),
+  editShape: request=>ipcRenderer.invoke('engine:editShape',request),
+  clipboardOp: request=>ipcRenderer.invoke('engine:clipboardOp',request),
+  listPlacements: ()=>ipcRenderer.invoke('engine:listPlacements'),
+  composeSchematics: request=>ipcRenderer.invoke('engine:composeSchematics',request),
+  movePlacement: request=>ipcRenderer.invoke('engine:movePlacement',request),
+  removePlacement: request=>ipcRenderer.invoke('engine:removePlacement',request),
+  exportPlacementMeshes: options=>ipcRenderer.invoke('engine:exportPlacementMeshes',options),
+  readRegion: request=>ipcRenderer.invoke('engine:readRegion',request),
   selectionStats: request=>ipcRenderer.invoke('engine:selectionStats',request),
   exportEdited: request=>ipcRenderer.invoke('engine:exportEdited',request),
   searchBlocks: request=>ipcRenderer.invoke('engine:searchBlocks',request),
@@ -153,6 +161,24 @@ contextBridge.exposeInMainWorld('shellApi', {
   chooseSheetDir: () => ipcRenderer.invoke('dialog:chooseSheetDir'),
   openPack: (kind) => ipcRenderer.invoke('dialog:openPack', kind),
   reveal: (target) => ipcRenderer.invoke('shell:reveal', target),
+});
+
+contextBridge.exposeInMainWorld('workspaceApi', {
+  list: () => ipcRenderer.invoke('workspace:list'),
+  add: () => ipcRenderer.invoke('workspace:add'),
+  remove: (dirPath) => ipcRenderer.invoke('workspace:remove', dirPath),
+  scan: (dirPath) => ipcRenderer.invoke('workspace:scan', dirPath),
+  importFiles: (request) => ipcRenderer.invoke('workspace:importFiles', request),
+  openFolder: (dirPath) => ipcRenderer.invoke('workspace:openFolder', dirPath),
+});
+
+contextBridge.exposeInMainWorld('liveBridgeApi', {
+  onRequest: (cb) => {
+    const handler = (_event, req) => cb(req);
+    ipcRenderer.on('bridge:request', handler);
+    return () => ipcRenderer.removeListener('bridge:request', handler);
+  },
+  respond: (payload) => ipcRenderer.send('bridge:response', payload),
 });
 
 contextBridge.exposeInMainWorld('updaterApi', {

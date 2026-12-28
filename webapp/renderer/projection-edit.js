@@ -43,6 +43,7 @@
   }
   function update(){
     el('menuEditProjection').setAttribute('aria-pressed',String(api.enabled));refreshVisibility();document.body.classList.toggle('projection-editing',api.enabled);
+    if(typeof syncEditLightingHint==='function')syncEditLightingHint();
     workspace.syncMode();
     toolHelp.textContent = tool === 'debug' ? '左键选属性，右键切换值，Shift 反向' : placementHelp;
     el('projectionSelected').textContent=tool==='debug'?'调试棒':selected?.name||'空手';el('projectionPlace').setAttribute('aria-pressed',String(tool==='block'));el('projectionDebug').setAttribute('aria-pressed',String(tool==='debug'));
@@ -54,10 +55,14 @@
     if(value&&state.sheetMode){log('请先关闭自动出图','err');return;}
     if(value&&(!state.viewReady||state.cpuPreview||state.scenePreparing||state.overview)){log('请先加载完整的 GPU 预览。','err');return;}
     if(value&&!api.enabled){originalFile=originalFile||state.file;if(state.selection.enabled)toggleSelection(false);pauseFlyLook();state.keys.clear();shortcutHeldKeys.clear();closeInspector();}
-    clearInventoryDrag();api.enabled=value;api.target=null;hoverKey=null;clearTimeout(hoverTimer);if(value){ensureAtlas();ensureAudio();hoverTimer=setTimeout(updateTarget,120);}dragging=false;flyPress=null;rotationGesture=false;update();if(value)drawPalette();drawView();
-    if(!value&&api.dirty){busy=true;update();try{await flush(true);}catch(error){status('统一更新失败：'+error.message);log(info.textContent,'err');}finally{busy=false;update();}}
+    clearInventoryDrag();api.enabled=value;api.target=null;hoverKey=null;clearTimeout(hoverTimer);if(value){state.editLightingFrozen=true;ensureAtlas();ensureAudio();hoverTimer=setTimeout(updateTarget,120);}else{state.editLightingFrozen=false;}dragging=false;flyPress=null;rotationGesture=false;update();if(value)drawPalette();drawView();
+    if(!value){
+      const shouldRelight=!!els.lightingEnabled?.checked;
+      if(api.dirty){busy=true;update();try{await flush(true,{forceLightingUpdate:shouldRelight});}catch(error){status('统一更新失败：'+error.message);log(info.textContent,'err');}finally{busy=false;update();}}
+      else if(shouldRelight&&state.file&&!state.sheetMode){busy=true;update();try{await buildView({preserveCamera:true,forceLightingUpdate:true});}catch(error){log('恢复光照失败：'+error.message,'err');}finally{busy=false;update();}}
+    }
   }
-  function reset(){++session;clearInventoryDrag();clearTimeout(hoverTimer);api.target=null;hoverKey=null;api.enabled=false;api.dirty=false;state.view?.clearEditPreview();if(cachedPatchAtlas){cachedPatchAtlas.bitmap?.close();cachedPatchAtlas=null;}undo=redo=0;busy=false;originalFile=null;stick.selected.clear();status('');update();}
+  function reset(){++session;clearInventoryDrag();clearTimeout(hoverTimer);api.target=null;hoverKey=null;api.enabled=false;api.dirty=false;state.editLightingFrozen=false;state.view?.clearEditPreview();state.view?.clearPlacementViews?.();if(cachedPatchAtlas){cachedPatchAtlas.bitmap?.close();cachedPatchAtlas=null;}undo=redo=0;busy=false;originalFile=null;stick.selected.clear();status('');update();}
   function iconIndex(block){
     if(blockIcons.has(block.id))return blockIcons.get(block.id);
     const visual=block.visuals.find(v=>Object.entries(v.when).every(([k,val])=>block.defaults[k]===val))||block.visuals[0];
@@ -221,12 +226,14 @@
     }finally{if(cachedPatchAtlas?.bitmap!==image)image.close();full?.destroy();selected?.destroy();}
   }
   async function refresh(result,token){
-    if(token!==session)return;undo=result.undo;redo=result.redo;if(!result.changed)return;
-    state.info={...state.info,...result.info};api.dirty=true;window.blockSearch?.clear();await refreshPatch(token);if(token!==session)return;showFileInfo(state.info);hoverKey=null;
+    if(token!==session)return;undo=result.undo;redo=result.redo;if(result.placements&&window.workspaceExplorer?.setPlacements)window.workspaceExplorer.setPlacements(result.placements);if(!result.changed)return;
+    state.info={...state.info,...result.info};api.dirty=true;window.blockSearch?.clear();
+    if(result.rebuildRequired){await flush(true);}else{await refreshPatch(token);}
+    if(token!==session)return;showFileInfo(state.info);hoverKey=null;
   }
-  async function flush(rebuild=false){
+  async function flush(rebuild=false,buildOptions={}){
     if(!api.dirty)return;const token=session,result=await window.engine.commitEdits();if(token!==session)return;if(result.path)state.file=result.path;if(result.info)state.info=result.info;state.engineNeedsOpen=false;
-    api.dirty=false;state.view?.clearEditPreview();if(rebuild)await buildView({force:true,preserveCamera:true,editsCommitted:true});showFileInfo(state.info);status('修改已统一更新。');
+    api.dirty=false;state.view?.clearEditPreview();if(rebuild){state.view?.clearPlacementViews?.();await buildView({force:true,preserveCamera:true,editsCommitted:true,...buildOptions});}showFileInfo(state.info);if(result.placements&&window.workspaceExplorer?.setPlacements)window.workspaceExplorer.setPlacements(result.placements);status('修改已统一更新。');
   }
   async function neighbors(position){return (await window.engine.editStates([[position[0]+1,position[1],position[2]],[position[0]-1,position[1],position[2]],[position[0],position[1]+1,position[2]],[position[0],position[1]-1,position[2]],[position[0],position[1],position[2]+1],[position[0],position[1],position[2]-1]])).blocks;}
   async function applyMutation(request,message,token){

@@ -10,8 +10,9 @@ public final class SmoothLighting {
     private static final float[][] LIGHT=new float[256][3];
     static {for(int sky=0;sky<16;sky++)for(int block=0;block<16;block++)LightVolume.brightness((sky<<8)|block,LIGHT[sky*16+block]);}
     private LightSampler light;private final int[] origin;private final Blocks blocks;private final BlockShape shapes;
+    private final BlockShape.FastCache shapeCache;
     private final float[][] corners=new float[12][12];private int lastX,lastY,lastZ,valid;
-    public SmoothLighting(LightSampler light,int[] origin,Blocks blocks,BlockShape shapes){this.light=light;this.origin=origin;this.blocks=blocks;this.shapes=shapes;}
+    public SmoothLighting(LightSampler light,int[] origin,Blocks blocks,BlockShape shapes){this.light=light;this.origin=origin;this.blocks=blocks;this.shapes=shapes;this.shapeCache=new BlockShape.FastCache(shapes);}
     public void bind(LightSampler sampler){this.light=sampler;valid=0;}
     public int[] colors(int x,int y,int z,Quad q,SceneMesh.MeshQuad face,float tintR,float tintG,float tintB) {
         return colors(x,y,z,q,face,tintR,tintG,tintB,q.lightEmission);
@@ -41,7 +42,7 @@ public final class SmoothLighting {
         for(int v=0;v<2;v++)for(int u=0;u<2;u++) {
             int su=u==0?-1:1,sv=v==0?-1:1;
             int ax=fx+(a==0?su:0),az=fz+(a==2?su:0),by=fy+(b==1?sv:0),bz=fz+(b==2?sv:0);
-            int diagonal=shapes.occludes(blocks.at(ax,fy,az))&&shapes.occludes(blocks.at(fx,by,bz))?packed(ax,fy,az):packed(ax,by,az+bz-fz);
+            int diagonal=shapeCache.occludes(blocks.at(ax,fy,az))&&shapeCache.occludes(blocks.at(fx,by,bz))?packed(ax,fy,az):packed(ax,by,az+bz-fz);
             float[] base=LIGHT[packed(fx,fy,fz)],sideA=LIGHT[packed(ax,fy,az)],sideB=LIGHT[packed(fx,by,bz)],corner=LIGHT[diagonal];
             for(int c=0;c<3;c++)result[(u+v*2)*3+c]=(base[c]+sideA[c]+sideB[c]+corner[c])*.25f;
         }

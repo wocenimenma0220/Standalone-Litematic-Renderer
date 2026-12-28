@@ -17,6 +17,13 @@ public final class SectionVisibility {
         int index=(x&15)|((z&15)<<4)|((y&15)<<8);
         section.solid[index>>3]|=(byte)(1<<(index&7));
     }
+    public void mergeFrom(SectionVisibility other) {
+        for(var item:other.sections.entrySet()) {
+            Section target=this.sections.computeIfAbsent(item.getKey(),ignored->new Section());
+            byte[] source=item.getValue().solid;
+            for(int i=0;i<target.solid.length;i++)target.solid[i]|=source[i];
+        }
+    }
     public void compile() {
         int[] queue=new int[4096];var seen=new BitSet(4096);
         for(var section:sections.values()) {

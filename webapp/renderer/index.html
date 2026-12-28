@@ -125,9 +125,31 @@
         <button data-tool="performance" title="性能"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a10 10 0 1 1 16 0H4Z M12 14l5-6M6 12H5M12 6V5"/></svg><span class="tool-label">性能</span></button>
       </div>
       <section class="rail-history" aria-labelledby="railHistoryTitle">
-        <h2 id="railHistoryTitle">历史</h2>
-        <div id="recentHistoryList" class="recent-history-list"></div>
-        <p id="recentHistoryEmpty" class="recent-history-empty">最近打开的投影会显示在这里</p>
+        <div class="rail-tabs" role="tablist" aria-label="历史与工作区">
+          <button id="railTabHistory" class="rail-tab" type="button" role="tab" aria-selected="true" aria-controls="railHistoryView">历史</button>
+          <button id="railTabWorkspace" class="rail-tab" type="button" role="tab" aria-selected="false" aria-controls="railWorkspaceView">工作区</button>
+        </div>
+        <h2 id="railHistoryTitle" class="visually-hidden">历史与工作区</h2>
+        <div id="railHistoryView" class="rail-tab-panel" role="tabpanel">
+          <div id="railHistoryActions" class="rail-section-actions hidden">
+            <span id="historySelectCount" class="rail-selection-badge"></span>
+            <button id="btnHistoryCompose" type="button" class="rail-mini-btn primary">组合加载</button>
+            <button id="btnHistoryClearSel" type="button" class="rail-mini-btn">取消</button>
+          </div>
+          <p class="rail-tip">可勾选或拖多个投影到任意投影上自动组合加载</p>
+          <div id="recentHistoryList" class="recent-history-list"></div>
+          <p id="recentHistoryEmpty" class="recent-history-empty">最近打开的投影会显示在这里</p>
+        </div>
+        <div id="railWorkspaceView" class="rail-tab-panel hidden" role="tabpanel">
+          <div class="rail-section-actions">
+            <button id="btnAddWorkspace" type="button" class="rail-mini-btn primary" title="联动本地投影文件夹">+ 工作区</button>
+            <button id="btnRefreshWorkspace" type="button" class="rail-mini-btn" title="重新扫描工作区文件夹">刷新</button>
+            <button id="btnWorkspaceCompose" type="button" class="rail-mini-btn hidden" title="将已勾选投影组合加载到编辑模式">组合</button>
+          </div>
+          <p class="rail-tip">联动本地文件夹，拖入批量投影将自动进入编辑模式</p>
+          <div id="workspaceTreeList" class="workspace-tree-list"></div>
+          <p id="workspaceEmpty" class="recent-history-empty">点击「+ 工作区」联动文件夹，或直接拖入投影文件</p>
+        </div>
       </section>
       <span class="spacer"></span>
       <div class="rail-bottom-actions">
@@ -156,6 +178,17 @@
             <button id="btnOpenVersionMapping" type="button" class="mini-pill-btn">映射设置…</button>
           </div>
         </section>
+        <section class="group placements-group hidden" id="placementsGroup">
+          <div class="placements-header">
+            <h2>投影坐标与组合 <span id="placementsCount" class="placements-count"></span></h2>
+            <div class="placements-header-actions">
+              <button id="btnAddPlacementFiles" type="button" class="mini-pill-btn" title="选择并追加一个或多个投影到当前编辑场景">+ 追加</button>
+              <button id="btnPlacementViewportDrag" type="button" class="mini-pill-btn" aria-pressed="false" title="开启后可在三维视口拖动选中投影（Shift 上下移动）">视口拖动</button>
+            </div>
+          </div>
+          <p class="muted small" id="placementsHelp">拖动 X/Y/Z 标签或输入整数即可调整任意投影坐标；组合加载会自动进入编辑模式。</p>
+          <div id="placementsList" class="placements-list"></div>
+        </section>
         <section class="group">
           <h2>视角</h2>
           <div class="field">
@@ -178,6 +211,10 @@
           <h2>场景</h2>
           <div class="lighting-controls"><label class="check"><input id="lightingEnabled" type="checkbox" checked />光照</label>
           <label class="check"><input id="realLighting" type="checkbox" checked />平滑</label></div>
+          <div id="editLightingFreezeHint" class="edit-lighting-freeze-hint hidden">
+            <span>编辑模式：光照不主动更新</span>
+            <button id="btnManualRelight" type="button" class="mini-pill-btn">刷新光照</button>
+          </div>
 
           <div class="field">
             <label for="bgMode">背景</label>
@@ -916,5 +953,6 @@
   <script src="projection-edit-model.js"></script>
   <script src="editor-inventory.js"></script>
   <script src="projection-edit.js"></script>
+  <script src="workspace-explorer.js"></script>
 </body>
 </html>

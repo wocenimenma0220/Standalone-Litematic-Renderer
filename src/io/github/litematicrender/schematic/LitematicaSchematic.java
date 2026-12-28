@@ -103,11 +103,17 @@ public final class LitematicaSchematic {
         }
 
         public void forEachNonAir(NonAirConsumer consumer) {
+            forEachNonAirYRange(0,this.sizeY,consumer);
+        }
+
+        /** Visits only [yStart,yEnd), preserving the exact y,z,x order of the full scan. */
+        public void forEachNonAirYRange(int yStart,int yEnd,NonAirConsumer consumer) {
             int bits = this.bits;
             PackedLongArray packed = this.storage;
-            if (packed.length() == 0) return;
+            int firstY=Math.max(0,yStart),lastY=Math.min(this.sizeY,yEnd);
+            if (packed.length() == 0||firstY>=lastY) return;
             boolean zeroMeansAir = this.palette.length == 0 || this.palette[0].isAir();
-            for (int y = 0; y < this.sizeY; y++) {
+            for (int y = firstY; y < lastY; y++) {
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("投影扫描已取消");
                 for (int z = 0; z < this.sizeZ; z++) {
                     long rowStart = ((long) y * this.sizeZ + z) * this.sizeX;
@@ -166,7 +172,7 @@ public final class LitematicaSchematic {
 
     public static final class Region {
         public final String name;
-        public final Vec3i position;
+        public Vec3i position;
         public final Vec3i size;
         public BlockContainer blocks;
         public final Map<Long, NbtCompound> blockEntities;
